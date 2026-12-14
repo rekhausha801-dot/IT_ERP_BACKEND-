@@ -1,0 +1,348 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CompanyType {
+  SALES
+  SERVICE
+  BOTH
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  ON_LEAVE
+  HOLIDAY
+  WORK_FROM_HOME
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Company {
+  id        String      @id @default(uuid())
+  name      String
+  code      String      @unique
+  type      CompanyType
+  email     String?
+  phone     String?
+  address   String?
+  isActive  Boolean     @default(true)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  users       User[]
+  branches    Branch[]
+  departments Department[]
+  designations Designation[]
+  employees   Employee[]
+  attendances Attendance[]
+  leaves      LeaveRequest[]
+  roles       Role[]
+
+  @@index([type])
+  @@map("companies")
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  companyId   String?
+  name        String
+  description String?
+  status      String   @default("Active")
+  isSystem    Boolean  @default(false)
+  isSuperAdmin Boolean @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company         Company?         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  users           User[]
+  rolePermissions RolePermission[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  module      String
+  action      String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  rolePermissions RolePermission[]
+
+  @@unique([module, action])
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String   @id @default(uuid())
+  roleId       String
+  permissionId String
+  createdAt    DateTime @default(now())
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  loginId      String?  @unique
+  email        String   @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  phone        String?
+  avatar       String?
+  resetToken   String?
+  resetTokenExpiry DateTime?
+  isActive     Boolean  @default(true)
+  companyId    String
+  roleId       String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  role     Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  employee Employee?
+
+  @@index([companyId])
+  @@index([roleId])
+  @@map("users")
+}
+
+model Branch {
+  id            String   @id @default(uuid())
+  companyId     String
+  code          String
+  name          String
+  branchType    String?  @default("Regional")
+  managerName   String?
+  managerId     String?
+  location      String
+  address       String?
+  phone         String?
+  email         String?
+  status        String   @default("Active")
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("branches")
+}
+
+model Department {
+  id          String   @id @default(uuid())
+  companyId   String
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("departments")
+}
+
+model Designation {
+  id          String   @id @default(uuid())
+  companyId   String
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("designations")
+}
+
+model Employee {
+  id             String         @id @default(uuid())
+  companyId      String
+  userId         String?        @unique
+  branchId       String?
+  departmentId   String?
+  designationId  String?
+  employeeCode   String
+  firstName      String
+  lastName       String
+  email          String
+  phone          String?
+  city           String?
+  joiningDate    DateTime?
+  employmentType EmploymentType @default(FULL_TIME)
+  basicSalary    Decimal?       @db.Decimal(12, 2)
+  isActive       Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  branch      Branch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  department  Department?  @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  designation Designation? @relation(fields: [designationId], references: [id], onDelete: SetNull)
+
+  attendances     Attendance[]
+  leaveRequests   LeaveRequest[]
+  advanceRequests AdvanceRequest[]
+  expenseClaims   ExpenseClaim[]
+  payslips        Payslip[]
+
+  @@unique([companyId, employeeCode])
+  @@unique([companyId, email])
+  @@index([companyId])
+  @@index([branchId])
+  @@index([departmentId])
+  @@index([designationId])
+  @@map("employees")
+}
+
+model Attendance {
+  id         String           @id @default(uuid())
+  companyId  String
+  employeeId String
+  date       DateTime         @db.Date
+  checkIn    DateTime?
+  checkOut   DateTime?
+  status     AttendanceStatus @default(PRESENT)
+  workHours  Float?
+  overtime   Float?
+  notes      String?
+  location   String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([companyId, date])
+  @@index([employeeId])
+  @@map("attendances")
+}
+
+model LeaveRequest {
+  id         String      @id @default(uuid())
+  companyId  String
+  employeeId String
+  leaveType  String
+  startDate  DateTime    @db.Date
+  endDate    DateTime    @db.Date
+  days       Float
+  reason     String?
+  status     LeaveStatus @default(PENDING)
+  approvedBy String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@map("leave_requests")
+}
+
+model AdvanceRequest {
+  id         String        @id @default(uuid())
+  companyId  String
+  employeeId String
+  amount     Decimal       @db.Decimal(12, 2)
+  reason     String?
+  status     RequestStatus @default(PENDING)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@map("advance_requests")
+}
+
+model ExpenseClaim {
+  id          String        @id @default(uuid())
+  companyId   String
+  employeeId  String
+  title       String
+  category    String
+  amount      Decimal       @db.Decimal(12, 2)
+  expenseDate DateTime      @db.Date
+  status      RequestStatus @default(PENDING)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([employeeId])
+  @@map("expense_claims")
+}
+
+model Payslip {
+  id          String   @id @default(uuid())
+  companyId   String
+  employeeId  String
+  month       Int
+  year        Int
+  basicSalary Decimal  @db.Decimal(12, 2)
+  allowances  Decimal  @default(0) @db.Decimal(12, 2)
+  deductions  Decimal  @default(0) @db.Decimal(12, 2)
+  netSalary   Decimal  @db.Decimal(12, 2)
+  status      String   @default("Generated")
+  createdAt   DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, month, year])
+  @@index([companyId])
+  @@map("payslips")
+}
