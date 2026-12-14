@@ -1,12 +1,24 @@
-node_modules/
-**/node_modules/
-dist/
-**/dist/
-build/
-coverage/
-.nest/
-.env
-.env.*
-!.env.example
+# compiled output
+/dist
+/node_modules
+
+# Logs
+logs
 *.log
 npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+
+# Test coverage
+/coverage
