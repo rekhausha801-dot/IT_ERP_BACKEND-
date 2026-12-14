@@ -54,30 +54,30 @@ model Company {
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
 
-  users       User[]
-  branches    Branch[]
-  departments Department[]
+  users        User[]
+  branches     Branch[]
+  departments  Department[]
   designations Designation[]
-  employees   Employee[]
-  attendances Attendance[]
-  leaves      LeaveRequest[]
-  roles       Role[]
+  employees    Employee[]
+  attendances  Attendance[]
+  leaves       LeaveRequest[]
+  roles        Role[]
 
   @@index([type])
   @@map("companies")
 }
 
 model Role {
-  id          String   @id @default(uuid())
-  companyId   String?
-  name        String
-  description String?
-  status      String   @default("Active")
-  isSystem    Boolean  @default(false)
-  isSuperAdmin Boolean @default(false)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(uuid())
+  companyId    String?
+  name         String
+  description  String?
+  status       String   @default("Active")
+  isSystem     Boolean  @default(false)
+  isSuperAdmin Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   company         Company?         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   users           User[]
@@ -120,21 +120,21 @@ model RolePermission {
 }
 
 model User {
-  id           String   @id @default(uuid())
-  loginId      String?  @unique
-  email        String   @unique
-  passwordHash String
-  firstName    String
-  lastName     String
-  phone        String?
-  avatar       String?
-  resetToken   String?
+  id               String    @id @default(uuid())
+  loginId          String?   @unique
+  email            String    @unique
+  passwordHash     String
+  firstName        String
+  lastName         String
+  phone            String?
+  avatar           String?
+  resetToken       String?
   resetTokenExpiry DateTime?
-  isActive     Boolean  @default(true)
-  companyId    String
-  roleId       String
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  isActive         Boolean   @default(true)
+  companyId        String
+  roleId           String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   company  Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   role     Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
@@ -146,21 +146,21 @@ model User {
 }
 
 model Branch {
-  id            String   @id @default(uuid())
-  companyId     String
-  code          String
-  name          String
-  branchType    String?  @default("Regional")
-  managerName   String?
-  managerId     String?
-  location      String
-  address       String?
-  phone         String?
-  email         String?
-  status        String   @default("Active")
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id          String   @id @default(uuid())
+  companyId   String
+  code        String
+  name        String
+  branchType  String?  @default("Regional")
+  managerName String?
+  managerId   String?
+  location    String
+  address     String?
+  phone       String?
+  email       String?
+  status      String   @default("Active")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employees Employee[]
