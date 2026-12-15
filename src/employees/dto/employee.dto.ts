@@ -68,6 +68,16 @@ export class CreateEmployeeDto {
   @IsOptional()
   @IsNumber()
   basicSalary?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  teamAssignment?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  reportingManagerId?: string;
 }
 
 export class UpdateEmployeeDto extends CreateEmployeeDto {

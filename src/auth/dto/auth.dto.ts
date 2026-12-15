@@ -2,15 +2,34 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
 
 export class EmployeeLoginDto {
-  @ApiProperty({ example: 'EMP001' })
+  @ApiPropertyOptional({ example: 'hr@abccompany.com' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  loginId!: string;
+  email?: string;
+
+  @ApiPropertyOptional({ example: 'EMP001' })
+  @IsOptional()
+  @IsString()
+  loginId?: string;
 
   @ApiProperty({ example: 'Password@123' })
   @IsString()
   @IsNotEmpty()
   password!: string;
+
+  @ApiPropertyOptional({
+    enum: [
+      'SUPER_ADMIN',
+      'HR_MANAGER',
+      'PROJECT_MANAGER',
+      'TEAM_LEAD',
+      'FINANCE',
+      'EMPLOYEE',
+    ],
+  })
+  @IsOptional()
+  @IsString()
+  selectedRole?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -54,4 +73,16 @@ export class ResetPasswordDto {
   @IsString()
   @MinLength(6)
   newPassword!: string;
+}
+
+export class SetPasswordDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  token!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(6)
+  password!: string;
 }

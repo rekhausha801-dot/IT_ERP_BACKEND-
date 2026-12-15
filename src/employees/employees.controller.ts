@@ -11,7 +11,16 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { CurrentUser } from '../common/decorators/current-user.decorator';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../common/decorators/current-user.decorator';
+import {
+  UpdateEmployeeAddressDto,
+  UpdateEmployeeBankDetailsDto,
+  UpdateEmployeeEmergencyContactDto,
+  UpdateEmployeeProfileDto,
+} from './dto/employee-profile.dto';
 import {
   CreateDepartmentDto,
   CreateEmployeeDto,
@@ -115,5 +124,121 @@ export class EmployeesController {
     @Param('id') id: string,
   ) {
     return this.employeesService.resetPassword(companyId, id);
+  }
+
+  @Post(':id/resend-invitation')
+  resendInvitation(
+    @CurrentUser('companyId') companyId: string,
+    @Param('id') id: string,
+  ) {
+    return this.employeesService.resendInvitation(companyId, id);
+  }
+
+  @Get(':id/profile')
+  getProfile(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.employeesService.getProfile(user, id);
+  }
+
+  @Patch(':id/profile')
+  updateProfile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateEmployeeProfileDto,
+  ) {
+    return this.employeesService.updateProfile(user, id, dto);
+  }
+
+  @Get(':id/address')
+  getAddress(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.employeesService.getAddress(user, id);
+  }
+
+  @Patch(':id/address')
+  updateAddress(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateEmployeeAddressDto,
+  ) {
+    return this.employeesService.updateAddress(user, id, dto);
+  }
+
+  @Get(':id/bank-details')
+  getBankDetails(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.employeesService.getBankDetails(user, id);
+  }
+
+  @Patch(':id/bank-details')
+  updateBankDetails(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateEmployeeBankDetailsDto,
+  ) {
+    return this.employeesService.updateBankDetails(user, id, dto);
+  }
+
+  @Get(':id/emergency-contact')
+  getEmergencyContact(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.employeesService.getEmergencyContact(user, id);
+  }
+
+  @Patch(':id/emergency-contact')
+  updateEmergencyContact(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateEmployeeEmergencyContactDto,
+  ) {
+    return this.employeesService.updateEmergencyContact(user, id, dto);
+  }
+
+  @Post(':id/photo')
+  uploadPhoto(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body('fileUrl') fileUrl: string,
+  ) {
+    return this.employeesService.updatePhoto(user, id, fileUrl);
+  }
+
+  @Delete(':id/photo')
+  removePhoto(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.employeesService.removePhoto(user, id);
+  }
+
+  @Get(':id/documents')
+  getDocuments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.employeesService.getDocuments(user, id);
+  }
+
+  @Post(':id/documents')
+  addDocument(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() body: { documentType: string; documentName: string; fileUrl: string },
+  ) {
+    return this.employeesService.addDocument(
+      user,
+      id,
+      body.documentType,
+      body.documentName,
+      body.fileUrl,
+    );
+  }
+
+  @Delete(':id/documents/:documentId')
+  deleteDocument(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('documentId') documentId: string,
+  ) {
+    return this.employeesService.deleteDocument(user, id, documentId);
   }
 }

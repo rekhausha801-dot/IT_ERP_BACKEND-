@@ -7,7 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ChangePasswordDto,
@@ -15,6 +15,7 @@ import {
   ForgotPasswordDto,
   RefreshTokenDto,
   ResetPasswordDto,
+  SetPasswordDto,
 } from './dto/auth.dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 
@@ -26,10 +27,19 @@ export class AuthService {
     private readonly configService: ConfigService,
   ) {}
 
+  private normalizeRole(roleName: string): string {
+    return roleName.trim().toUpperCase().replace(/\s+/g, '_');
+  }
+
   async employeeLogin(dto: EmployeeLoginDto) {
+    const identifier = (dto.email || dto.loginId || '').trim();
+    if (!identifier) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
     const user = await this.prisma.user.findFirst({
       where: {
-        OR: [{ loginId: dto.loginId }, { email: dto.loginId }],
+        OR: [{ loginId: identifier }, { email: identifier }],
         ...(dto.companyId ? { companyId: dto.companyId } : {}),
       },
       include: {
@@ -52,6 +62,11 @@ export class AuthService {
     const isPasswordValid = await bcrypt.compare(dto.password, user.passwordHash);
     if (!isPasswordValid) {
       throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const actualRole = this.normalizeRole(user.role.name);
+    if (dto.selectedRole && this.normalizeRole(dto.selectedRole) !== actualRole) {
+      throw new UnauthorizedException('Selected role does not match assigned role');
     }
 
     const tokens = await this.generateTokens({
@@ -222,6 +237,32 @@ export class AuthService {
     });
 
     return { message: 'Password has been reset successfully' };
+  }
+
+  async setPassword(dto: SetPasswordDto) {
+    const tokenHash = createHash('sha256').update(dto.token).digest('hex');
+    const record = await this.prisma.passwordSetupToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (!record || record.usedAt || record.expiresAt <= new Date()) {
+      throw new BadRequestException('Invalid or expired password setup token');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: record.userId },
+        data: { passwordHash, isActive: true },
+      }),
+      this.prisma.passwordSetupToken.update({
+        where: { id: record.id },
+        data: { usedAt: new Date() },
+      }),
+    ]);
+
+    return { message: 'Password set successfully. You can now log in.' };
   }
 
   private async generateTokens(payload: JwtPayload) {
