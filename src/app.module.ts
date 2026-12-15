@@ -3,6 +3,13 @@ import { ConfigModule } from '@nestjs/config';
 import configuration from './config/configuration';
 import { validationSchema } from './config/validation.schema';
 import { PrismaModule } from './prisma/prisma.module';
+import { MailModule } from './mail/mail.module';
+import { AuthModule } from './auth/auth.module';
+import { EmployeesModule } from './employees/employees.module';
+import { EventsModule } from './modules/events/events.module';
+import { SuperAdminModule } from './super-admin/super-admin.module';
+import { AttendanceModule } from './attendance/attendance.module';
+import { ShiftsModule } from './shifts/shifts.module';
 
 @Module({
   imports: [
@@ -12,6 +19,13 @@ import { PrismaModule } from './prisma/prisma.module';
       validationSchema,
     }),
     PrismaModule,
+    MailModule,
+    AuthModule,
+    EmployeesModule,
+    EventsModule,
+    SuperAdminModule,
+    AttendanceModule,
+    ShiftsModule,
   ],
 })
 export class AppModule {}

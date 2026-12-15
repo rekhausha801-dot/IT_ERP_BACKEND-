@@ -12,7 +12,10 @@ async function bootstrap(): Promise<void> {
   const port = configService.get<number>('port') ?? 3000;
 
   app.setGlobalPrefix(apiPrefix);
-  app.enableCors();
+  app.enableCors({
+    origin: configService.get<string>('FRONTEND_URL') ?? true,
+    credentials: true,
+  });
 
   app.useGlobalPipes(
     new ValidationPipe({

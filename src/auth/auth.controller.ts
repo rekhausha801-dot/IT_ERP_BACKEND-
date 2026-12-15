@@ -8,6 +8,7 @@ import {
   ForgotPasswordDto,
   RefreshTokenDto,
   ResetPasswordDto,
+  SetPasswordDto,
 } from './dto/auth.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
@@ -21,6 +22,16 @@ export class AuthController {
     return this.authService.employeeLogin(dto);
   }
 
+  @Post('login')
+  login(@Body() dto: EmployeeLoginDto) {
+    return this.authService.employeeLogin(dto);
+  }
+
+  @Post('set-password')
+  setPassword(@Body() dto: SetPasswordDto) {
+    return this.authService.setPassword(dto);
+  }
+
   @Post('refresh')
   refresh(@Body() dto: RefreshTokenDto) {
     return this.authService.refresh(dto);
@@ -30,6 +41,13 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Get('me')
   getMe(@CurrentUser('id') userId: string) {
+    return this.authService.getMe(userId);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Get('profile')
+  getProfile(@CurrentUser('id') userId: string) {
     return this.authService.getMe(userId);
   }
 
