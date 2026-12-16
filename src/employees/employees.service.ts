@@ -127,9 +127,27 @@ export class EmployeesService {
       throw new ConflictException('Employee with this email already exists');
     }
 
-    const count = await this.prisma.employee.count({ where: { companyId } });
-    const employeeCode =
-      dto.employeeCode ?? `EMP-${String(count + 1).padStart(3, '0')}`;
+    const manualCode = dto.employeeCode?.trim() || '';
+    let baseNextNum = 1;
+    if (!manualCode) {
+      const existingCodes = await this.prisma.employee.findMany({
+        where: { companyId },
+        select: { employeeCode: true },
+      });
+      const maxNum = existingCodes.reduce((max, row) => {
+        const m = String(row.employeeCode || '').match(/(\d+)$/);
+        return m ? Math.max(max, Number(m[1])) : max;
+      }, 0);
+      baseNextNum = maxNum + 1;
+    }
+
+    const existingUserEmail = await this.prisma.user.findFirst({
+      where: { email: dto.email },
+      select: { id: true },
+    });
+    if (existingUserEmail) {
+      throw new ConflictException('A user with this email already exists');
+    }
     const placeholderPasswordHash = await bcrypt.hash(
       randomBytes(24).toString('hex'),
       10,
@@ -152,12 +170,25 @@ export class EmployeesService {
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
-    const { employee, company } = await this.prisma.$transaction(async (tx) => {
+    let employee: any;
+    let company: any;
+    let employeeCode = manualCode || `EMP-${String(baseNextNum).padStart(3, '0')}`;
+    let uniqueLoginId = employeeCode;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (!manualCode) {
+        employeeCode = `EMP-${String(baseNextNum + attempt).padStart(3, '0')}`;
+      }
+      uniqueLoginId =
+        attempt === 0
+          ? `${employeeCode}-${randomBytes(2).toString('hex')}`
+          : `${employeeCode}-${randomBytes(3).toString('hex')}`;
+      try {
+        const txRes = await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
           companyId,
           roleId: defaultRole.id,
-          loginId: employeeCode,
+          loginId: uniqueLoginId,
           email: dto.email,
           passwordHash: placeholderPasswordHash,
           firstName: dto.firstName,
@@ -188,7 +219,6 @@ export class EmployeesService {
           designationId: dto.designationId,
           branchId: dto.branchId,
           teamAssignment: dto.teamAssignment,
-          reportingManagerId: dto.reportingManagerId,
           joiningDate: dto.joiningDate ? new Date(dto.joiningDate) : null,
           employmentType: dto.employmentType ?? 'FULL_TIME',
           basicSalary: dto.basicSalary,
@@ -202,7 +232,35 @@ export class EmployeesService {
 
       const comp = await tx.company.findUnique({ where: { id: companyId } });
       return { employee: createdEmployee, company: comp };
-    });
+      });
+        employee = txRes.employee;
+        company = txRes.company;
+        break;
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          const target = Array.isArray(err?.meta?.target)
+            ? err.meta.target.join(',')
+            : String(err?.meta?.target || '');
+          if (target.includes('loginId') && attempt < 4) {
+            continue;
+          }
+          if (target.includes('email')) {
+            throw new ConflictException('Employee with this email already exists');
+          }
+          if (target.includes('employeeCode')) {
+            if (!manualCode && attempt < 4) {
+              continue;
+            }
+            throw new ConflictException('Employee with this employeeCode already exists');
+          }
+          throw new ConflictException('Duplicate employee or user record');
+        }
+        if (err?.code === 'P2003') {
+          throw new BadRequestException('Invalid department, designation, or branch reference');
+        }
+        throw err;
+      }
+    }
 
     const frontendUrl =
       this.configService.get<string>('FRONTEND_URL') ?? 'http://localhost:5173';
@@ -218,7 +276,7 @@ export class EmployeesService {
     return {
       ...employee,
       credentials: {
-        loginId: employeeCode,
+        loginId: uniqueLoginId,
         emailSent: mailResult.sent,
         emailError: mailResult.error,
       },
