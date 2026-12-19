@@ -260,21 +260,18 @@ export class EnquiriesService {
         };
       }
 
-      const project = await tx.project.create({
-        data: {
-          companyId,
-          clientId: enquiry.clientId,
-          name: enquiry.subject,
-          description: enquiry.requirements,
-          status: 'Active',
-        },
-      });
+      if (enquiry.status === EnquiryStatus.IN_PROGRESS) {
+        return {
+          alreadyConverted: true,
+          project: null,
+          enquiry,
+        };
+      }
 
       const updatedEnquiry = await tx.enquiry.update({
         where: { id },
         data: {
-          status: EnquiryStatus.CONVERTED,
-          convertedProjectId: project.id,
+          status: EnquiryStatus.IN_PROGRESS,
         },
         include: {
           client: { select: { id: true, code: true, name: true } },
@@ -284,7 +281,7 @@ export class EnquiriesService {
 
       return {
         alreadyConverted: false,
-        project,
+        project: null,
         enquiry: updatedEnquiry,
       };
     });

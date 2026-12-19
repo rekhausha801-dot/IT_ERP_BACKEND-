@@ -65,7 +65,6 @@ export class EmployeesService {
         isActive: true,
         roleId: true,
         role: true,
-        modulePermissions: true,
       },
     },
   } satisfies Prisma.EmployeeInclude;
@@ -283,7 +282,6 @@ export class EmployeesService {
           phone: dto.phone,
           isActive:
             String((dto as any).accountStatus || 'ACTIVE').toUpperCase() !== 'INACTIVE',
-          modulePermissions: Array.isArray((dto as any).modulePermissions) ? (dto as any).modulePermissions : [],
         },
       });
 
@@ -315,23 +313,6 @@ export class EmployeesService {
           personalEmail: (dto as any).personalEmail || null,
           employmentType: dto.employmentType ?? 'FULL_TIME',
           basicSalary: dto.basicSalary,
-          workMode: (dto as any).workMode || null,
-          jobLevel: (dto as any).jobLevel || null,
-          previousCompany: (dto as any).previousCompany || null,
-          previousDesignation: (dto as any).previousDesignation || null,
-          probationStartDate: (dto as any).probationStartDate ? new Date((dto as any).probationStartDate) : null,
-          probationEndDate: (dto as any).probationEndDate ? new Date((dto as any).probationEndDate) : null,
-          confirmationDate: (dto as any).confirmationDate ? new Date((dto as any).confirmationDate) : null,
-          noticePeriodDays: (dto as any).noticePeriod !== undefined ? Number((dto as any).noticePeriod) : null,
-          technicalRole: (dto as any).technicalRole || null,
-          technicalSkills: Array.isArray((dto as any).primarySkills) ? (dto as any).primarySkills : [],
-          totalExperienceYears: parsedExpYears,
-          totalExperienceMonths: parsedExpMonths,
-          assignedProject: (dto as any).assignedProject || null,
-          projectRole: (dto as any).projectRole || null,
-          annualCtc: (dto as any).annualCtc !== undefined ? Number((dto as any).annualCtc) : null,
-          hra: (dto as any).hra !== undefined ? Number((dto as any).hra) : null,
-          paymentMode: (dto as any).paymentMode || null,
           ...((dto as any).currentAddress || (dto as any).permanentAddress
             ? {
                 address: {
@@ -370,7 +351,7 @@ export class EmployeesService {
       });
 
       const comp = await tx.company.findUnique({ where: { id: companyId } });
-      return { employee: this.maskEmployeeBankDetails(createdEmployee), company: comp };
+      return { employee: createdEmployee, company: comp };
       }, { timeout: 20000, maxWait: 10000 });
         employee = txRes.employee;
         company = txRes.company;

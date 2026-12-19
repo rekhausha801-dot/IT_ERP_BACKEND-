@@ -175,6 +175,7 @@ export class FollowUpsService {
         followUpType: dto.followUpType ?? FollowUpType.CALL,
         subject: dto.subject.trim(),
         notes: dto.notes ?? null,
+        outcome: dto.outcome ?? null,
         status: FollowUpStatus.PENDING,
         createdBy: userId,
       },
