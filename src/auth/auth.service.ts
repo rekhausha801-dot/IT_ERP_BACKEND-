@@ -99,7 +99,6 @@ export class AuthService {
         companyId: user.companyId,
         status: user.isActive ? 'Active' : 'Inactive',
         employeeId: user.employee?.id ?? null,
-        modulePermissions: user.modulePermissions ?? [],
       },
       allowedModules,
     };
@@ -170,7 +169,6 @@ export class AuthService {
         companyId: user.companyId,
         status: user.isActive ? 'Active' : 'Inactive',
         employeeId: user.employee?.id ?? null,
-        modulePermissions: user.modulePermissions ?? [],
       },
       company: user.company,
       allowedModules,

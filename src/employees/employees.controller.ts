@@ -84,7 +84,6 @@ export class EmployeesController {
   }
 
   @Get()
-  @RequireModule('EMPLOYEE_MANAGEMENT')
   @Header('Cache-Control', 'no-store')
   findAll(
     @CurrentUser('companyId') companyId: string,

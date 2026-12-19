@@ -49,6 +49,11 @@ export class CreateFollowUpDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @ApiPropertyOptional({ example: 'Approved' })
+  @IsOptional()
+  @IsString()
+  outcome?: string;
 }
 
 export class UpdateFollowUpDto {

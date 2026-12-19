@@ -529,8 +529,11 @@ model Project {
   code        String?
   name        String
   description String?
-  status      String    @default("Active")
-  startDate   DateTime? @db.Date
+  status        String    @default("Active")
+  priority      String?   @default("Medium")
+  projectValue  Decimal?  @db.Decimal(12, 2)
+  paymentStatus String?   @default("Pending")
+  startDate     DateTime? @db.Date
   deadline    DateTime? @db.Date
   isActive    Boolean   @default(true)
   createdAt   DateTime  @default(now())
@@ -884,6 +887,7 @@ model FollowUp {
   followUpType       FollowUpType   @default(CALL)
   subject            String
   notes              String?
+  outcome            String?
   status             FollowUpStatus @default(PENDING)
   createdBy          String
   createdAt          DateTime       @default(now())

@@ -65,7 +65,6 @@ export class EmployeesService {
         isActive: true,
         roleId: true,
         role: true,
-        modulePermissions: true,
       },
     },
   } satisfies Prisma.EmployeeInclude;
@@ -283,7 +282,6 @@ export class EmployeesService {
           phone: dto.phone,
           isActive:
             String((dto as any).accountStatus || 'ACTIVE').toUpperCase() !== 'INACTIVE',
-          modulePermissions: Array.isArray((dto as any).modulePermissions) ? (dto as any).modulePermissions : [],
         },
       });
 
@@ -370,7 +368,7 @@ export class EmployeesService {
       });
 
       const comp = await tx.company.findUnique({ where: { id: companyId } });
-      return { employee: this.maskEmployeeBankDetails(createdEmployee), company: comp };
+      return { employee: createdEmployee, company: comp };
       }, { timeout: 20000, maxWait: 10000 });
         employee = txRes.employee;
         company = txRes.company;

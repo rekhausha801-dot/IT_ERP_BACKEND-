@@ -14,6 +14,7 @@ import { ClientDashboardModule } from './client-dashboard/client-dashboard.modul
 import { ClientsModule } from './clients/clients.module';
 import { EnquiriesModule } from './enquiries/enquiries.module';
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
+import { ProjectsModule } from './projects/projects.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { FollowUpsModule } from './follow-ups/follow-ups.module';
     ClientsModule,
     EnquiriesModule,
     FollowUpsModule,
+    ProjectsModule,
   ],
 })
 export class AppModule { }
