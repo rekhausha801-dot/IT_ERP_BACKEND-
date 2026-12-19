@@ -936,3 +936,20 @@ model Communication {
   @@index([communicationDate])
   @@map("communications")
 }
+
+
+model AttendanceAlert {
+  id           String   @id @default(uuid())
+  companyId    String
+  employeeId   String
+  employeeCode String
+  employeeName String
+  action       String
+  message      String
+  isLate       Boolean  @default(false)
+  timestamp    DateTime @default(now())
+  readBy       String[] @default([])
+
+  @@index([companyId, timestamp(sort: Desc)])
+  @@map("attendance_alerts")
+}
