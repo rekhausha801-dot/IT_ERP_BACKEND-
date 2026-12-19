@@ -1,16 +1,35 @@
+import { APP_MODULES } from '../common/constants/modules';
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  Header,
+  NotFoundException,
   Param,
   Patch,
   Post,
   Query,
+  Res,
+  StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { diskStorage } = require('multer');
+import { createReadStream, existsSync, mkdirSync } from 'fs';
+import { extname, join } from 'path';
+import type { Response } from 'express';
+
+const UPLOAD_DIR = join(process.cwd(), 'uploads', 'employee-documents');
+mkdirSync(UPLOAD_DIR, { recursive: true });
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { ModuleGuard } from '../common/guards/module.guard';
+import { RequireModule } from '../common/decorators/require-module.decorator';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -31,7 +50,7 @@ import { EmployeesService } from './employees.service';
 
 @ApiTags('Employees')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, ModuleGuard)
 @Controller('employees')
 export class EmployeesController {
   constructor(private readonly employeesService: EmployeesService) {}
@@ -59,7 +78,14 @@ export class EmployeesController {
     return this.employeesService.getDesignations(companyId);
   }
 
+  @Get('modules')
+  getModules() {
+    return APP_MODULES;
+  }
+
   @Get()
+  @RequireModule('EMPLOYEE_MANAGEMENT')
+  @Header('Cache-Control', 'no-store')
   findAll(
     @CurrentUser('companyId') companyId: string,
     @Query() query: EmployeeQueryDto,
@@ -68,6 +94,7 @@ export class EmployeesController {
   }
 
   @Get(':id')
+  @Header('Cache-Control', 'no-store')
   findOne(
     @CurrentUser('companyId') companyId: string,
     @Param('id') id: string,
@@ -76,6 +103,7 @@ export class EmployeesController {
   }
 
   @Post()
+  @RequireModule('EMPLOYEE_MANAGEMENT')
   create(
     @CurrentUser('companyId') companyId: string,
     @Body() dto: CreateEmployeeDto,
@@ -84,6 +112,7 @@ export class EmployeesController {
   }
 
   @Patch(':id')
+  @RequireModule('EMPLOYEE_MANAGEMENT')
   update(
     @CurrentUser('companyId') companyId: string,
     @Param('id') id: string,
@@ -93,6 +122,7 @@ export class EmployeesController {
   }
 
   @Delete(':id')
+  @RequireModule('EMPLOYEE_MANAGEMENT')
   remove(
     @CurrentUser('companyId') companyId: string,
     @Param('id') id: string,
@@ -211,6 +241,7 @@ export class EmployeesController {
   }
 
   @Get(':id/documents')
+  @Header('Cache-Control', 'no-store')
   getDocuments(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -219,18 +250,77 @@ export class EmployeesController {
   }
 
   @Post(':id/documents')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: (_req: any, _file: any, cb: any) => {
+          mkdirSync(UPLOAD_DIR, { recursive: true });
+          cb(null, UPLOAD_DIR);
+        },
+        filename: (_req: any, file: any, cb: any) => {
+          const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+          cb(null, `${uniqueSuffix}${extname(file.originalname)}`);
+        },
+      }),
+      limits: { fileSize: 10 * 1024 * 1024 },
+      fileFilter: (_req, file, cb) => {
+        const allowed = /\.(pdf|doc|docx|jpg|jpeg|png)$/i;
+        if (!allowed.test(file.originalname)) {
+          return cb(new BadRequestException('Only PDF, DOC, DOCX, JPG, JPEG, PNG files are allowed'), false);
+        }
+        cb(null, true);
+      },
+    }),
+  )
   addDocument(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() body: { documentType: string; documentName: string; fileUrl: string },
+    @UploadedFile() file: { originalname: string; filename: string } | undefined,
+    @Body() body: { documentType?: string; documentName?: string; fileUrl?: string },
   ) {
+    const fileUrl = file
+      ? `uploads/employee-documents/${file.filename}`
+      : body?.fileUrl;
+    const documentName = file?.originalname || body?.documentName || 'Document';
+    const documentType = body?.documentType || 'OTHER';
     return this.employeesService.addDocument(
       user,
       id,
-      body.documentType,
-      body.documentName,
-      body.fileUrl,
+      documentType,
+      documentName,
+      fileUrl || '',
     );
+  }
+
+  @Get(':id/documents/:documentId/download')
+  async downloadDocument(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Param('documentId') documentId: string,
+    @Query('download') download: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const doc = await this.employeesService.getDocumentForDownload(user, id, documentId);
+    const filePath = join(process.cwd(), doc.fileUrl);
+    if (!existsSync(filePath)) {
+      throw new NotFoundException('Document file not found on disk');
+    }
+    const ext = extname(doc.documentName).toLowerCase();
+    const mimeMap: Record<string, string> = {
+      '.pdf': 'application/pdf',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.doc': 'application/msword',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    };
+    const contentType = mimeMap[ext] || 'application/octet-stream';
+    const disposition = download === '1' ? 'attachment' : 'inline';
+    res.set({
+      'Content-Type': contentType,
+      'Content-Disposition': `${disposition}; filename="${encodeURIComponent(doc.documentName)}"`,
+    });
+    return new StreamableFile(createReadStream(filePath));
   }
 
   @Delete(':id/documents/:documentId')

@@ -39,7 +39,10 @@ export class AuthService {
 
     const user = await this.prisma.user.findFirst({
       where: {
-        OR: [{ loginId: identifier }, { email: identifier }],
+        OR: [
+          { loginId: { equals: identifier, mode: 'insensitive' } },
+          { email: { equals: identifier, mode: 'insensitive' } },
+        ],
         ...(dto.companyId ? { companyId: dto.companyId } : {}),
       },
       include: {
@@ -55,8 +58,11 @@ export class AuthService {
       },
     });
 
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('Invalid credentials or inactive account');
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    if (!user.isActive) {
+      throw new UnauthorizedException('Account is inactive. Please contact HR/Admin.');
     }
 
     const isPasswordValid = await bcrypt.compare(dto.password, user.passwordHash);
@@ -93,6 +99,7 @@ export class AuthService {
         companyId: user.companyId,
         status: user.isActive ? 'Active' : 'Inactive',
         employeeId: user.employee?.id ?? null,
+        modulePermissions: user.modulePermissions ?? [],
       },
       allowedModules,
     };
@@ -163,6 +170,7 @@ export class AuthService {
         companyId: user.companyId,
         status: user.isActive ? 'Active' : 'Inactive',
         employeeId: user.employee?.id ?? null,
+        modulePermissions: user.modulePermissions ?? [],
       },
       company: user.company,
       allowedModules,

@@ -1,10 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { EmploymentType } from '@prisma/client';
+import { MODULE_KEYS } from '../../common/constants/modules';
 import {
   IsArray,
   IsBoolean,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -77,9 +79,7 @@ export class CreateEmployeeDto {
 
   @ApiPropertyOptional() @IsOptional() @IsString() dob?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() gender?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() bloodGroup?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() personalEmail?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() maritalStatus?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() emergencyContactName?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() emergencyContactRelation?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() emergencyContact?: string;
@@ -100,6 +100,7 @@ export class CreateEmployeeDto {
   @ApiPropertyOptional() @IsOptional() @IsArray() @IsString({ each: true }) frameworks?: string[];
   @ApiPropertyOptional() @IsOptional() @IsNumber() expYears?: number;
   @ApiPropertyOptional() @IsOptional() @IsNumber() expMonths?: number;
+  @ApiPropertyOptional() @IsOptional() @IsString() totalExperience?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() assignedProject?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() projectRole?: string;
   @ApiPropertyOptional() @IsOptional() @IsNumber() annualCtc?: number;
@@ -113,8 +114,11 @@ export class CreateEmployeeDto {
   @ApiPropertyOptional() @IsOptional() @IsString() accountNumber?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() ifscCode?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() systemRole?: string;
-  @ApiPropertyOptional() @IsOptional() @IsArray() @IsString({ each: true }) modulePermissions?: string[];
+  @ApiPropertyOptional() @IsOptional() @IsArray() @IsIn(MODULE_KEYS, { each: true }) modulePermissions?: string[];
+  @ApiPropertyOptional() @IsOptional() @IsString() department?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() designation?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() accountStatus?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() password?: string;
 }
 
 export class UpdateEmployeeDto extends CreateEmployeeDto {

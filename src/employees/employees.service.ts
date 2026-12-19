@@ -49,6 +49,38 @@ export class EmployeesService {
     };
   }
 
+  private readonly fullInclude = {
+    department: true,
+    designation: true,
+    branch: true,
+    address: true,
+    emergencyContact: true,
+    bankDetails: true,
+    documents: true,
+    _count: { select: { documents: true } },
+    user: {
+      select: {
+        id: true,
+        loginId: true,
+        isActive: true,
+        roleId: true,
+        role: true,
+        modulePermissions: true,
+      },
+    },
+  } satisfies Prisma.EmployeeInclude;
+
+  private maskEmployeeBankDetails<T extends { bankDetails?: { accountNumberEncrypted?: string | null } | null }>(
+    employee: T,
+  ): T {
+    if (employee?.bankDetails?.accountNumberEncrypted) {
+      employee.bankDetails.accountNumberEncrypted = this.maskAccountNumber(
+        employee.bankDetails.accountNumberEncrypted,
+      );
+    }
+    return employee;
+  }
+
   async findAll(companyId: string, query: EmployeeQueryDto) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
@@ -82,18 +114,14 @@ export class EmployeesService {
         where,
         skip,
         take: limit,
-        include: {
-          department: { select: { id: true, name: true } },
-          designation: { select: { id: true, name: true } },
-          branch: { select: { id: true, name: true } },
-        },
+        include: this.fullInclude,
         orderBy: { createdAt: 'desc' },
       }),
       this.prisma.employee.count({ where }),
     ]);
 
     return {
-      items,
+      items: items.map((item) => this.maskEmployeeBankDetails(item)),
       meta: {
         totalRecords,
         page,
@@ -106,25 +134,30 @@ export class EmployeesService {
   async findOne(companyId: string, id: string) {
     const employee = await this.prisma.employee.findFirst({
       where: { id, companyId },
-      include: {
-        department: true,
-        designation: true,
-        branch: true,
-        user: { select: { id: true, loginId: true, isActive: true, roleId: true } },
-      },
+      include: this.fullInclude,
     });
     if (!employee) {
       throw new NotFoundException('Employee not found');
     }
-    return employee;
+    return this.maskEmployeeBankDetails(employee);
   }
 
   async create(companyId: string, dto: CreateEmployeeDto) {
     const existingEmail = await this.prisma.employee.findFirst({
-      where: { companyId, email: dto.email },
+      where: {
+        companyId,
+        OR: [
+          { email: dto.email },
+          ...(dto.phone ? [{ phone: dto.phone }] : []),
+        ],
+      },
     });
     if (existingEmail) {
-      throw new ConflictException('Employee with this email already exists');
+      throw new ConflictException(
+        existingEmail.email === dto.email
+          ? 'Employee with this email already exists'
+          : 'Employee with this phone number already exists',
+      );
     }
 
     const manualCode = dto.employeeCode?.trim() || '';
@@ -148,27 +181,81 @@ export class EmployeesService {
     if (existingUserEmail) {
       throw new ConflictException('A user with this email already exists');
     }
-    const placeholderPasswordHash = await bcrypt.hash(
-      randomBytes(24).toString('hex'),
-      10,
-    );
+    const passwordToHash = dto.password?.trim()
+      ? dto.password.trim()
+      : randomBytes(24).toString('hex');
+    const placeholderPasswordHash = await bcrypt.hash(passwordToHash, 10);
 
+    const requestedRoleName = String((dto as any).systemRole || 'Employee').trim();
+    const roleVariants = Array.from(
+      new Set([
+        requestedRoleName,
+        requestedRoleName.replace(/_/g, ' '),
+        requestedRoleName.replace(/\s+/g, '_'),
+      ]),
+    );
     let defaultRole = await this.prisma.role.findFirst({
       where: {
         OR: [{ companyId }, { companyId: null }],
-        name: { equals: 'Employee', mode: 'insensitive' },
+        AND: [
+          {
+            OR: roleVariants.map((rv) => ({
+              name: { equals: rv, mode: 'insensitive' },
+            })),
+          },
+        ],
       },
     });
 
     if (!defaultRole) {
-      defaultRole = await this.prisma.role.create({
-        data: { companyId, name: 'Employee', description: 'Default Employee Role' },
-      });
+      throw new BadRequestException(
+        `System role "${requestedRoleName}" does not exist for this company`,
+      );
     }
 
     const rawToken = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    let resolvedDeptId = dto.departmentId || null;
+    if (!resolvedDeptId && (dto as any).department) {
+      const deptName = String((dto as any).department).trim();
+      const dept = await this.prisma.department.upsert({
+        where: { companyId_name: { companyId, name: deptName } },
+        update: {},
+        create: { companyId, name: deptName },
+        select: { id: true },
+      });
+      resolvedDeptId = dept.id;
+    }
+
+    let resolvedDesigId = dto.designationId || null;
+    if (!resolvedDesigId && (dto as any).designation) {
+      const desigName = String((dto as any).designation).trim();
+      const desig = await this.prisma.designation.upsert({
+        where: { companyId_name: { companyId, name: desigName } },
+        update: {},
+        create: { companyId, name: desigName },
+        select: { id: true },
+      });
+      resolvedDesigId = desig.id;
+    }
+
+    const totalExpStr = String((dto as any).totalExperience || '');
+    const expYearsMatch = totalExpStr.match(/(\d+)\s*(?:y|yr|year|years)?/i);
+    const expMonthsMatch = totalExpStr.match(/(\d+)\s*(?:m|mo|month|months)/i);
+    const parsedExpYears =
+      (dto as any).expYears !== undefined
+        ? Number((dto as any).expYears)
+        : expYearsMatch
+        ? Number(expYearsMatch[1])
+        : null;
+    const parsedExpMonths =
+      (dto as any).expMonths !== undefined
+        ? Number((dto as any).expMonths)
+        : expMonthsMatch
+        ? Number(expMonthsMatch[1])
+        : null;
 
     let employee: any;
     let company: any;
@@ -194,6 +281,9 @@ export class EmployeesService {
           firstName: dto.firstName,
           lastName: dto.lastName,
           phone: dto.phone,
+          isActive:
+            String((dto as any).accountStatus || 'ACTIVE').toUpperCase() !== 'INACTIVE',
+          modulePermissions: Array.isArray((dto as any).modulePermissions) ? (dto as any).modulePermissions : [],
         },
       });
 
@@ -215,24 +305,73 @@ export class EmployeesService {
           email: dto.email,
           phone: dto.phone,
           city: dto.city,
-          departmentId: dto.departmentId,
-          designationId: dto.designationId,
+          departmentId: resolvedDeptId,
+          designationId: resolvedDesigId,
           branchId: dto.branchId,
           teamAssignment: dto.teamAssignment,
           joiningDate: dto.joiningDate ? new Date(dto.joiningDate) : null,
+          dateOfBirth: (dto as any).dob ? new Date((dto as any).dob) : null,
+          gender: (dto as any).gender || null,
+          personalEmail: (dto as any).personalEmail || null,
           employmentType: dto.employmentType ?? 'FULL_TIME',
           basicSalary: dto.basicSalary,
+          workMode: (dto as any).workMode || null,
+          jobLevel: (dto as any).jobLevel || null,
+          previousCompany: (dto as any).previousCompany || null,
+          previousDesignation: (dto as any).previousDesignation || null,
+          probationStartDate: (dto as any).probationStartDate ? new Date((dto as any).probationStartDate) : null,
+          probationEndDate: (dto as any).probationEndDate ? new Date((dto as any).probationEndDate) : null,
+          confirmationDate: (dto as any).confirmationDate ? new Date((dto as any).confirmationDate) : null,
+          noticePeriodDays: (dto as any).noticePeriod !== undefined ? Number((dto as any).noticePeriod) : null,
+          technicalRole: (dto as any).technicalRole || null,
+          technicalSkills: Array.isArray((dto as any).primarySkills) ? (dto as any).primarySkills : [],
+          totalExperienceYears: parsedExpYears,
+          totalExperienceMonths: parsedExpMonths,
+          assignedProject: (dto as any).assignedProject || null,
+          projectRole: (dto as any).projectRole || null,
+          annualCtc: (dto as any).annualCtc !== undefined ? Number((dto as any).annualCtc) : null,
+          hra: (dto as any).hra !== undefined ? Number((dto as any).hra) : null,
+          paymentMode: (dto as any).paymentMode || null,
+          ...((dto as any).currentAddress || (dto as any).permanentAddress
+            ? {
+                address: {
+                  create: {
+                    currentAddress: (dto as any).currentAddress || null,
+                    permanentAddress: (dto as any).permanentAddress || null,
+                  },
+                },
+              }
+            : {}),
+          ...((dto as any).emergencyContactName || (dto as any).emergencyContact
+            ? {
+                emergencyContact: {
+                  create: {
+                    contactName: (dto as any).emergencyContactName || 'Emergency Contact',
+                    relationship: (dto as any).emergencyContactRelation || 'Family',
+                    mobileNumber: (dto as any).emergencyContact || '',
+                  },
+                },
+              }
+            : {}),
+          ...((dto as any).bankName || (dto as any).accountNumber || (dto as any).ifscCode
+            ? {
+                bankDetails: {
+                  create: {
+                    accountHolderName: (dto as any).accountHolderName || `${dto.firstName} ${dto.lastName || ''}`.trim(),
+                    bankName: (dto as any).bankName || '',
+                    accountNumberEncrypted: this.encryptBankAccount(String((dto as any).accountNumber || '')),
+                    ifscCode: (dto as any).ifscCode || '',
+                  },
+                },
+              }
+            : {}),
         },
-        include: {
-          department: true,
-          designation: true,
-          branch: true,
-        },
+        include: this.fullInclude,
       });
 
       const comp = await tx.company.findUnique({ where: { id: companyId } });
-      return { employee: createdEmployee, company: comp };
-      });
+      return { employee: this.maskEmployeeBankDetails(createdEmployee), company: comp };
+      }, { timeout: 20000, maxWait: 10000 });
         employee = txRes.employee;
         company = txRes.company;
         break;
@@ -246,6 +385,9 @@ export class EmployeesService {
           }
           if (target.includes('email')) {
             throw new ConflictException('Employee with this email already exists');
+          }
+          if (target.includes('phone')) {
+            throw new ConflictException('Employee with this phone number already exists');
           }
           if (target.includes('employeeCode')) {
             if (!manualCode && attempt < 4) {
@@ -264,21 +406,46 @@ export class EmployeesService {
 
     const frontendUrl =
       this.configService.get<string>('FRONTEND_URL') ?? 'http://localhost:5173';
-    const mailResult = await this.mailService.sendEmployeeWelcomeEmail({
-      to: dto.email,
-      employeeName: `${dto.firstName} ${dto.lastName}`.trim(),
-      employeeCode,
-      companyName: company?.name ?? 'ABC Company',
-      setupLink: `${frontendUrl}/set-password?token=${rawToken}`,
-      loginUrl: `${frontendUrl}/login`,
-    });
+    void this.mailService
+      .sendEmployeeWelcomeEmail({
+        to: dto.email,
+        employeeName: `${dto.firstName} ${dto.lastName}`.trim(),
+        employeeCode,
+        companyName: company?.name ?? 'ABC Company',
+        setupLink: `${frontendUrl}/set-password?token=${rawToken}`,
+        loginUrl: `${frontendUrl}/login`,
+      })
+      .catch((err) => {
+        console.error('Welcome email failed:', err);
+      });
+
+    const {
+      alternatePhone: _alternatePhone,
+      bloodGroup: _bloodGroup,
+      branch: _branch,
+      branchId: _branchId,
+      city: _city,
+      nationality: _nationality,
+      maritalStatus: _maritalStatus,
+      profilePhoto: _profilePhoto,
+      reportingManagerId: _reportingManagerId,
+      ...cleanEmployee
+    } = employee;
+
+    const maskedBankDetails = cleanEmployee.bankDetails
+      ? {
+          ...cleanEmployee.bankDetails,
+          accountNumberEncrypted: this.maskAccountNumber(String((dto as any).accountNumber || '')),
+        }
+      : cleanEmployee.bankDetails;
 
     return {
-      ...employee,
+      ...cleanEmployee,
+      bankDetails: maskedBankDetails,
       credentials: {
         loginId: uniqueLoginId,
-        emailSent: mailResult.sent,
-        emailError: mailResult.error,
+        emailSent: 'queued',
+        emailError: null,
       },
     };
   }
@@ -329,7 +496,7 @@ export class EmployeesService {
       throw new NotFoundException('Employee not found');
     }
 
-    return this.prisma.employee.update({
+    const updated = await this.prisma.employee.update({
       where: { id },
       data: {
         ...(dto.firstName !== undefined ? { firstName: dto.firstName } : {}),
@@ -349,8 +516,9 @@ export class EmployeesService {
         ...(dto.basicSalary !== undefined ? { basicSalary: dto.basicSalary } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
-      include: { department: true, designation: true, branch: true },
+      include: this.fullInclude,
     });
+    return this.maskEmployeeBankDetails(updated);
   }
 
   async remove(companyId: string, id: string) {
@@ -374,7 +542,7 @@ export class EmployeesService {
     if (!existing) {
       throw new NotFoundException('Employee not found');
     }
-    return this.prisma.employee.update({
+    const updated = await this.prisma.employee.update({
       where: { id },
       data: { isActive },
     });
@@ -431,14 +599,20 @@ export class EmployeesService {
   }
 
   private assertProfileAccess(user: AuthenticatedUser, employeeId: string) {
-    const role = user.roleName.toLowerCase();
+    const rawRole = String(
+      (user as any)?.role?.name ||
+        (typeof (user as any)?.role === 'string' ? (user as any).role : '') ||
+        user?.roleName ||
+        '',
+    )
+      .toUpperCase()
+      .replace(/[\s-]+/g, '_');
     const isHrOrAdmin =
-      role === 'super admin' ||
-      role === 'superadmin' ||
-      role === 'admin' ||
-      role === 'company_admin' ||
-      role === 'hr manager' ||
-      role === 'hr';
+      (user as any)?.isSuperAdmin === true ||
+      (user as any)?.role?.isSuperAdmin === true ||
+      ['SUPER_ADMIN', 'SUPERADMIN', 'ADMIN', 'COMPANY_ADMIN', 'HR_MANAGER', 'HR'].includes(
+        rawRole,
+      );
 
     if (!isHrOrAdmin && user.employeeId !== employeeId) {
       throw new ForbiddenException('You can only access your own employee profile');
@@ -512,7 +686,7 @@ export class EmployeesService {
     });
     if (!existing) throw new NotFoundException('Employee not found');
 
-    return this.prisma.employee.update({
+    const updated = await this.prisma.employee.update({
       where: { id },
       data: {
         ...(dto.firstName !== undefined ? { firstName: dto.firstName } : {}),
@@ -657,7 +831,7 @@ export class EmployeesService {
     });
     if (!emp) throw new NotFoundException('Employee not found');
 
-    return this.prisma.employee.update({
+    const updated = await this.prisma.employee.update({
       where: { id },
       data: { profilePhoto: fileUrl },
       select: { id: true, profilePhoto: true },
@@ -671,7 +845,7 @@ export class EmployeesService {
     });
     if (!emp) throw new NotFoundException('Employee not found');
 
-    return this.prisma.employee.update({
+    const updated = await this.prisma.employee.update({
       where: { id },
       data: { profilePhoto: null },
       select: { id: true, profilePhoto: true },
@@ -708,9 +882,14 @@ export class EmployeesService {
       throw new BadRequestException('documentType and fileUrl are required');
     }
 
-    return this.prisma.employeeDocument.create({
-      data: { employeeId: id, documentType, documentName, fileUrl },
-    });
+    try {
+      return await this.prisma.employeeDocument.create({
+        data: { employeeId: id, documentType, documentName, fileUrl },
+      });
+    } catch (err: any) {
+      console.error('addDocument failed:', err);
+      throw new BadRequestException(err?.message || 'Failed to save employee document');
+    }
   }
 
   async deleteDocument(
@@ -726,5 +905,18 @@ export class EmployeesService {
 
     await this.prisma.employeeDocument.delete({ where: { id: documentId } });
     return { message: 'Document deleted successfully' };
+  }
+
+  async getDocumentForDownload(
+    user: AuthenticatedUser,
+    id: string,
+    documentId: string,
+  ) {
+    this.assertProfileAccess(user, id);
+    const doc = await this.prisma.employeeDocument.findFirst({
+      where: { id: documentId, employeeId: id, employee: { companyId: user.companyId } },
+    });
+    if (!doc) throw new NotFoundException('Document not found');
+    return doc;
   }
 }

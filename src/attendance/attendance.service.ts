@@ -16,10 +16,43 @@ import {
 export class AttendanceService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async checkIn(companyId: string, employeeId: string | null | undefined, dto: CheckInOutDto) {
-    if (!employeeId) {
-      throw new BadRequestException('Employee profile not linked to user');
+  private async resolveEmployeeId(
+    companyId: string | undefined,
+    employeeId: string | null | undefined,
+    userId?: string,
+    userEmail?: string,
+  ): Promise<string> {
+    if (employeeId) return employeeId;
+    if (companyId && (userId || userEmail)) {
+      const orConds: any[] = [];
+      if (userId) orConds.push({ userId });
+      if (userEmail) orConds.push({ email: userEmail });
+      const emp = await this.prisma.employee.findFirst({
+        where: { companyId, OR: orConds },
+        select: { id: true, userId: true },
+      });
+      if (emp) {
+        if (!emp.userId && userId) {
+          await this.prisma.employee.update({
+            where: { id: emp.id },
+            data: { userId },
+          });
+        }
+        return emp.id;
+      }
     }
+    throw new BadRequestException('Employee profile not linked to user');
+  }
+
+  async checkIn(
+    companyId: string,
+    employeeId: string | null | undefined,
+    dto: CheckInOutDto,
+    userId?: string,
+    userEmail?: string,
+  ) {
+    const resolvedEmployeeId = await this.resolveEmployeeId(companyId, employeeId, userId, userEmail);
+    employeeId = resolvedEmployeeId;
 
     const today = this.getTodayDate();
     const existing = await this.prisma.attendance.findUnique({
@@ -51,10 +84,15 @@ export class AttendanceService {
     });
   }
 
-  async checkOut(employeeId: string | null | undefined, dto: CheckInOutDto) {
-    if (!employeeId) {
-      throw new BadRequestException('Employee profile not linked to user');
-    }
+  async checkOut(
+    employeeId: string | null | undefined,
+    dto: CheckInOutDto,
+    companyId?: string,
+    userId?: string,
+    userEmail?: string,
+  ) {
+    const resolvedEmployeeId = await this.resolveEmployeeId(companyId, employeeId, userId, userEmail);
+    employeeId = resolvedEmployeeId;
 
     const today = this.getTodayDate();
     const existing = await this.prisma.attendance.findUnique({

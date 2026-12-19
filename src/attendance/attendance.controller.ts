@@ -30,17 +30,20 @@ export class AttendanceController {
   checkIn(
     @CurrentUser('companyId') companyId: string,
     @CurrentUser('employeeId') employeeId: string | null | undefined,
+    @CurrentUser() user: any,
     @Body() dto: CheckInOutDto,
   ) {
-    return this.attendanceService.checkIn(companyId, employeeId, dto);
+    return this.attendanceService.checkIn(companyId, employeeId, dto, user?.sub || user?.id, user?.email);
   }
 
   @Post('check-out')
   checkOut(
+    @CurrentUser('companyId') companyId: string,
     @CurrentUser('employeeId') employeeId: string | null | undefined,
+    @CurrentUser() user: any,
     @Body() dto: CheckInOutDto,
   ) {
-    return this.attendanceService.checkOut(employeeId, dto);
+    return this.attendanceService.checkOut(employeeId, dto, companyId, user?.sub || user?.id, user?.email);
   }
 
   @Get('my-attendance/today')
