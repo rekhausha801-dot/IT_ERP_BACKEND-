@@ -138,6 +138,7 @@ model User {
   resetToken       String?
   resetTokenExpiry DateTime?
   isActive         Boolean   @default(true)
+  modulePermissions String[] @default([])
   companyId        String
   roleId           String
   createdAt        DateTime  @default(now())
@@ -251,6 +252,23 @@ model Employee {
   teamAssignment     String?
   reportingManagerId String?
   basicSalary        Decimal?       @db.Decimal(12, 2)
+  workMode           String?
+  jobLevel           String?
+  previousCompany    String?
+  previousDesignation String?
+  probationStartDate DateTime?      @db.Date
+  probationEndDate   DateTime?      @db.Date
+  confirmationDate   DateTime?      @db.Date
+  noticePeriodDays   Int?
+  technicalRole      String?
+  technicalSkills    String[]       @default([])
+  totalExperienceYears Int?
+  totalExperienceMonths Int?
+  assignedProject    String?
+  projectRole        String?
+  annualCtc          Decimal?       @db.Decimal(12, 2)
+  hra                Decimal?       @db.Decimal(12, 2)
+  paymentMode        String?
   isActive           Boolean        @default(true)
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
