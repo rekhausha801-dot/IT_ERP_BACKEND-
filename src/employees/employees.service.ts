@@ -326,7 +326,7 @@ export class EmployeesService {
           technicalRole: (dto as any).technicalRole || null,
           technicalSkills: Array.isArray((dto as any).primarySkills) ? (dto as any).primarySkills : [],
           totalExperienceYears: parsedExpYears,
-          totalExperienceMonths: parsedExpMonths,
+          totalExperienceMonths: parsedExpMonths ?? 0,
           assignedProject: (dto as any).assignedProject || null,
           projectRole: (dto as any).projectRole || null,
           annualCtc: (dto as any).annualCtc !== undefined ? Number((dto as any).annualCtc) : null,
@@ -515,6 +515,163 @@ export class EmployeesService {
           : {}),
         ...(dto.basicSalary !== undefined ? { basicSalary: dto.basicSalary } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(dto.teamAssignment !== undefined ? { teamAssignment: dto.teamAssignment } : {}),
+        ...(dto.workMode !== undefined ? { workMode: dto.workMode } : {}),
+        ...(dto.jobLevel !== undefined ? { jobLevel: dto.jobLevel } : {}),
+        ...(dto.previousCompany !== undefined ? { previousCompany: dto.previousCompany } : {}),
+        ...(dto.previousDesignation !== undefined ? { previousDesignation: dto.previousDesignation } : {}),
+        ...(dto.technicalRole !== undefined ? { technicalRole: dto.technicalRole } : {}),
+        ...(dto.assignedProject !== undefined ? { assignedProject: dto.assignedProject } : {}),
+        ...(dto.projectRole !== undefined ? { projectRole: dto.projectRole } : {}),
+        ...(dto.annualCtc !== undefined ? { annualCtc: dto.annualCtc } : {}),
+        ...(dto.hra !== undefined ? { hra: dto.hra } : {}),
+        ...(dto.paymentMode !== undefined ? { paymentMode: dto.paymentMode } : {}),
+        ...(dto.gender !== undefined ? { gender: dto.gender } : {}),
+        ...(dto.personalEmail !== undefined ? { personalEmail: dto.personalEmail } : {}),
+        ...((dto as any).dob !== undefined || (dto as any).dateOfBirth !== undefined
+          ? {
+              dateOfBirth: ((dto as any).dob || (dto as any).dateOfBirth)
+                ? new Date((dto as any).dob || (dto as any).dateOfBirth)
+                : null,
+            }
+          : {}),
+        ...((dto as any).probationStartDate !== undefined
+          ? {
+              probationStartDate: (dto as any).probationStartDate
+                ? new Date((dto as any).probationStartDate)
+                : null,
+            }
+          : {}),
+        ...((dto as any).probationEndDate !== undefined
+          ? {
+              probationEndDate: (dto as any).probationEndDate
+                ? new Date((dto as any).probationEndDate)
+                : null,
+            }
+          : {}),
+        ...((dto as any).confirmationDate !== undefined
+          ? {
+              confirmationDate: (dto as any).confirmationDate
+                ? new Date((dto as any).confirmationDate)
+                : null,
+            }
+          : {}),
+        ...((dto as any).noticePeriod !== undefined || (dto as any).noticePeriodDays !== undefined
+          ? {
+              noticePeriodDays: Number(
+                (dto as any).noticePeriod ?? (dto as any).noticePeriodDays ?? 0,
+              ),
+            }
+          : {}),
+        ...((dto as any).primarySkills !== undefined || (dto as any).technicalSkills !== undefined
+          ? {
+              technicalSkills: Array.isArray((dto as any).primarySkills ?? (dto as any).technicalSkills)
+                ? ((dto as any).primarySkills ?? (dto as any).technicalSkills)
+                : String((dto as any).primarySkills ?? (dto as any).technicalSkills ?? '')
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+            }
+          : {}),
+        ...((dto as any).expYears !== undefined || (dto as any).totalExperienceYears !== undefined
+          ? {
+              totalExperienceYears: Number(
+                (dto as any).expYears ?? (dto as any).totalExperienceYears ?? 0,
+              ),
+            }
+          : {}),
+        ...((dto as any).expMonths !== undefined || (dto as any).totalExperienceMonths !== undefined
+          ? {
+              totalExperienceMonths: Number(
+                (dto as any).expMonths ?? (dto as any).totalExperienceMonths ?? 0,
+              ),
+            }
+          : {}),
+        ...((dto as any).currentAddress !== undefined || (dto as any).permanentAddress !== undefined
+          ? {
+              address: {
+                upsert: {
+                  create: {
+                    currentAddress: String((dto as any).currentAddress || ''),
+                    permanentAddress: String(
+                      (dto as any).permanentAddress || (dto as any).currentAddress || '',
+                    ),
+                  },
+                  update: {
+                    ...((dto as any).currentAddress !== undefined
+                      ? { currentAddress: String((dto as any).currentAddress || '') }
+                      : {}),
+                    ...((dto as any).permanentAddress !== undefined
+                      ? { permanentAddress: String((dto as any).permanentAddress || '') }
+                      : {}),
+                  },
+                },
+              },
+            }
+          : {}),
+        ...((dto as any).emergencyContact !== undefined ||
+        (dto as any).emergencyContactName !== undefined ||
+        (dto as any).emergencyContactRelation !== undefined
+          ? {
+              emergencyContact: {
+                upsert: {
+                  create: {
+                    contactName: String((dto as any).emergencyContactName || ''),
+                    relationship: String((dto as any).emergencyContactRelation || ''),
+                    mobileNumber: String((dto as any).emergencyContact || ''),
+                  },
+                  update: {
+                    ...((dto as any).emergencyContactName !== undefined
+                      ? { contactName: String((dto as any).emergencyContactName || '') }
+                      : {}),
+                    ...((dto as any).emergencyContactRelation !== undefined
+                      ? { relationship: String((dto as any).emergencyContactRelation || '') }
+                      : {}),
+                    ...((dto as any).emergencyContact !== undefined
+                      ? { mobileNumber: String((dto as any).emergencyContact || '') }
+                      : {}),
+                  },
+                },
+              },
+            }
+          : {}),
+        ...((dto as any).accountHolderName !== undefined ||
+        (dto as any).bankName !== undefined ||
+        (dto as any).ifscCode !== undefined ||
+        (dto as any).accountNumber
+          ? {
+              bankDetails: {
+                upsert: {
+                  create: {
+                    accountHolderName: String((dto as any).accountHolderName || ''),
+                    bankName: String((dto as any).bankName || ''),
+                    accountNumberEncrypted: (dto as any).accountNumber
+                      ? this.encryptBankAccount(String((dto as any).accountNumber))
+                      : '',
+                    ifscCode: String((dto as any).ifscCode || ''),
+                  },
+                  update: {
+                    ...((dto as any).accountHolderName !== undefined
+                      ? { accountHolderName: String((dto as any).accountHolderName || '') }
+                      : {}),
+                    ...((dto as any).bankName !== undefined
+                      ? { bankName: String((dto as any).bankName || '') }
+                      : {}),
+                    ...((dto as any).ifscCode !== undefined
+                      ? { ifscCode: String((dto as any).ifscCode || '') }
+                      : {}),
+                    ...((dto as any).accountNumber
+                      ? {
+                          accountNumberEncrypted: this.encryptBankAccount(
+                            String((dto as any).accountNumber),
+                          ),
+                        }
+                      : {}),
+                  },
+                },
+              },
+            }
+          : {}),
       },
       include: this.fullInclude,
     });
@@ -634,9 +791,28 @@ export class EmployeesService {
   }
 
   private maskAccountNumber(encrypted: string): string {
-    const parts = encrypted.split(':');
-    const tail = parts[2]?.slice(-4) ?? 'XXXX';
-    return `****${tail}`;
+    try {
+      if (!encrypted || typeof encrypted !== 'string') return '****';
+      const parts = encrypted.split(':');
+      if (parts.length === 3) {
+        const { createDecipheriv } = require('crypto');
+        const secret =
+          this.configService.get<string>('jwt.secret') ?? 'default-erp-secret';
+        const key = createHash('sha256').update(secret).digest();
+        const iv = Buffer.from(parts[0], 'hex');
+        const authTag = Buffer.from(parts[1], 'hex');
+        const decipher = createDecipheriv('aes-256-gcm', key, iv);
+        decipher.setAuthTag(authTag);
+        const decrypted = Buffer.concat([
+          decipher.update(Buffer.from(parts[2], 'hex')),
+          decipher.final(),
+        ]).toString('utf8');
+        return `****${decrypted.slice(-4) || ''}`;
+      }
+      return `****${encrypted.slice(-4) || ''}`;
+    } catch {
+      return '****';
+    }
   }
 
   async getProfile(user: AuthenticatedUser, id: string) {
