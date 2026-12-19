@@ -67,8 +67,11 @@ model Company {
   clients      Client[]
   projects     Project[]
   events       Event[]
-  shifts       Shift[]
+  shifts         Shift[]
   employeeShifts EmployeeShift[]
+  enquiries      Enquiry[]
+  followUps      FollowUp[]
+  communications Communication[]
 
   @@index([type])
   @@map("companies")
@@ -155,6 +158,8 @@ model User {
   eventActivityLogs   EventActivityLog[]
   managedProjects     Project[]          @relation("ProjectManager")
   passwordSetupTokens PasswordSetupToken[]
+  createdFollowUps    FollowUp[]         @relation("FollowUpCreator")
+  createdCommunications Communication[]  @relation("CommunicationCreator")
 
   @@index([companyId])
   @@index([roleId])
@@ -274,6 +279,9 @@ model Employee {
   emergencyContact EmployeeEmergencyContact?
   employeeShifts  EmployeeShift[]
   attendanceCorrections AttendanceCorrection[]
+  managedClients  Client[]               @relation("ClientRelationshipManager")
+  assignedEnquiries Enquiry[]            @relation("EnquiryAssignee")
+  assignedFollowUps FollowUp[]           @relation("FollowUpAssignee")
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, email])
@@ -460,25 +468,38 @@ enum ReminderDeliveryStatus {
 }
 
 model Client {
-  id        String   @id @default(uuid())
-  companyId String
-  code      String?
-  name      String
-  email     String?
-  phone     String?
-  address   String?
-  gstNumber String?
-  status    String   @default("Active")
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                    String   @id @default(uuid())
+  companyId             String
+  code                  String?
+  name                  String
+  contactPerson         String?
+  email                 String?
+  phone                 String?
+  gstNumber             String?
+  panNumber             String?
+  category              String?
+  address               String?
+  city                  String?
+  state                 String?
+  country               String?  @default("India")
+  pincode               String?
+  relationshipManagerId String?
+  status                String   @default("Active")
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
-  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  projects Project[]
-  events   Event[]
+  company             Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  relationshipManager Employee? @relation("ClientRelationshipManager", fields: [relationshipManagerId], references: [id], onDelete: SetNull)
+  projects            Project[]
+  events              Event[]
+  enquiries           Enquiry[]
+  followUps           FollowUp[]
+  communications      Communication[]
 
   @@unique([companyId, code])
   @@index([companyId])
+  @@index([relationshipManagerId])
   @@map("clients")
 }
 
@@ -501,6 +522,9 @@ model Project {
   client  Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
   manager User?   @relation("ProjectManager", fields: [managerId], references: [id], onDelete: SetNull)
   events  Event[]
+  sourceEnquiry Enquiry? @relation("EnquiryConvertedProject")
+  followUps      FollowUp[]
+  communications Communication[]
 
   @@unique([companyId, code])
   @@index([companyId])
@@ -774,4 +798,119 @@ model AttendanceCorrection {
   @@index([attendanceId])
   @@index([employeeId])
   @@map("attendance_corrections")
+}
+
+
+enum EnquiryStatus {
+  NEW
+  IN_PROGRESS
+  CONVERTED
+  LOST
+}
+
+model Enquiry {
+  id                 String        @id @default(uuid())
+  companyId          String
+  code               String?
+  clientId           String?
+  prospectName       String
+  email              String?
+  phone              String?
+  subject            String
+  requirements       String?
+  source             String?
+  status             EnquiryStatus @default(NEW)
+  assignedEmployeeId String?
+  followUpDate       DateTime?     @db.Date
+  convertedProjectId String?       @unique
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client           Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  assignedEmployee Employee? @relation("EnquiryAssignee", fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
+  convertedProject Project?  @relation("EnquiryConvertedProject", fields: [convertedProjectId], references: [id], onDelete: SetNull)
+  followUps        FollowUp[]
+  communications   Communication[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@index([clientId])
+  @@index([assignedEmployeeId])
+  @@map("enquiries")
+}
+
+
+enum FollowUpType {
+  CALL
+  EMAIL
+  MEETING
+  WHATSAPP
+  OTHER
+}
+
+enum FollowUpStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+model FollowUp {
+  id                 String         @id @default(uuid())
+  companyId          String
+  clientId           String
+  enquiryId          String?
+  projectId          String?
+  assignedEmployeeId String?
+  followUpDate       DateTime
+  followUpType       FollowUpType   @default(CALL)
+  subject            String
+  notes              String?
+  status             FollowUpStatus @default(PENDING)
+  createdBy          String
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  client           Client    @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  enquiry          Enquiry?  @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  project          Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  assignedEmployee Employee? @relation("FollowUpAssignee", fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
+  creator          User      @relation("FollowUpCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([clientId])
+  @@index([enquiryId])
+  @@index([projectId])
+  @@index([assignedEmployeeId])
+  @@index([status, followUpDate])
+  @@map("follow_ups")
+}
+
+model Communication {
+  id                String       @id @default(uuid())
+  companyId         String
+  clientId          String
+  enquiryId         String?
+  projectId         String?
+  communicationType FollowUpType @default(CALL)
+  subject           String
+  description       String?
+  communicationDate DateTime     @default(now())
+  createdBy         String
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  client  Client   @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  enquiry Enquiry? @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  creator User     @relation("CommunicationCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([clientId])
+  @@index([enquiryId])
+  @@index([projectId])
+  @@index([communicationDate])
+  @@map("communications")
 }

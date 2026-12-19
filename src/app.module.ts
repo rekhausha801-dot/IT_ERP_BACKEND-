@@ -10,6 +10,10 @@ import { EventsModule } from './modules/events/events.module';
 import { SuperAdminModule } from './super-admin/super-admin.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { ShiftsModule } from './shifts/shifts.module';
+import { ClientDashboardModule } from './client-dashboard/client-dashboard.module';
+import { ClientsModule } from './clients/clients.module';
+import { EnquiriesModule } from './enquiries/enquiries.module';
+import { FollowUpsModule } from './follow-ups/follow-ups.module';
 
 @Module({
   imports: [
@@ -26,6 +30,10 @@ import { ShiftsModule } from './shifts/shifts.module';
     SuperAdminModule,
     AttendanceModule,
     ShiftsModule,
+    ClientDashboardModule,
+    ClientsModule,
+    EnquiriesModule,
+    FollowUpsModule,
   ],
 })
-export class AppModule {}
+export class AppModule { }
