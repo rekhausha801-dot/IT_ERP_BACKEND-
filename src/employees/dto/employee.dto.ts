@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { EmploymentType } from '@prisma/client';
 import { MODULE_KEYS } from '../../common/constants/modules';
 import {
@@ -11,6 +12,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Min,
 } from 'class-validator';
 
@@ -35,6 +37,7 @@ export class CreateEmployeeDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @Matches(/^\d{10}$/, { message: 'Phone number must be 10 digits' })
   phone?: string;
 
   @ApiPropertyOptional()
@@ -82,7 +85,7 @@ export class CreateEmployeeDto {
   @ApiPropertyOptional() @IsOptional() @IsString() personalEmail?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() emergencyContactName?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() emergencyContactRelation?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() emergencyContact?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Matches(/^\d{10}$/, { message: 'Emergency contact must be 10 digits' }) emergencyContact?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() currentAddress?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() permanentAddress?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() workMode?: string;
@@ -111,8 +114,15 @@ export class CreateEmployeeDto {
   @ApiPropertyOptional() @IsOptional() @IsString() accountHolderName?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() paymentMode?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() bankName?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() accountNumber?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() ifscCode?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Matches(/^\d{9,18}$/, { message: 'Account number must be 9 to 18 digits' }) accountNumber?: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsString()
+  @Matches(/^[A-Z]{4}0[A-Z0-9]{6}$/, { message: 'Invalid IFSC code (e.g. HDFC0001234)' })
+  ifscCode?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() systemRole?: string;
   @ApiPropertyOptional() @IsOptional() @IsArray() @IsIn(MODULE_KEYS, { each: true }) modulePermissions?: string[];
   @ApiPropertyOptional() @IsOptional() @IsString() department?: string;
