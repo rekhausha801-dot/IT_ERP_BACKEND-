@@ -164,27 +164,94 @@ export class FollowUpsService {
       dto.assignedEmployeeId,
     );
 
-    return this.prisma.followUp.create({
-      data: {
-        companyId,
-        clientId: dto.clientId,
-        enquiryId: dto.enquiryId ?? null,
-        projectId: dto.projectId ?? null,
-        assignedEmployeeId: dto.assignedEmployeeId ?? null,
-        followUpDate: new Date(dto.followUpDate),
-        followUpType: dto.followUpType ?? FollowUpType.CALL,
-        subject: dto.subject.trim(),
-        notes: dto.notes ?? null,
-        outcome: dto.outcome ?? null,
-        status: FollowUpStatus.PENDING,
-        createdBy: userId,
-      },
-      include: {
-        client: { select: { id: true, name: true } },
-        assignedEmployee: {
-          select: { id: true, firstName: true, lastName: true },
+    const statusMap: Record<string, 'NEW' | 'IN_PROGRESS' | 'CONVERTED' | 'LOST'> = {
+      New: 'NEW',
+      NEW: 'NEW',
+      'In Progress': 'IN_PROGRESS',
+      IN_PROGRESS: 'IN_PROGRESS',
+      'Follow-up': 'IN_PROGRESS',
+      'Follow-up Required': 'IN_PROGRESS',
+      Converted: 'CONVERTED',
+      CONVERTED: 'CONVERTED',
+      Lost: 'LOST',
+      LOST: 'LOST',
+    };
+
+    return this.prisma.$transaction(async (tx) => {
+      const enquiry = await tx.enquiry.findFirst({
+        where: { id: dto.enquiryId, companyId },
+      });
+      if (!enquiry) {
+        throw new NotFoundException('Enquiry not found for this company');
+      }
+      if (enquiry.status === 'CONVERTED' || enquiry.status === 'LOST') {
+        throw new BadRequestException(
+          `Cannot log follow-up for an enquiry that is already ${enquiry.status}`,
+        );
+      }
+
+      const created = await tx.followUp.create({
+        data: {
+          companyId,
+          clientId: enquiry.clientId || dto.clientId,
+          enquiryId: enquiry.id,
+          projectId: dto.projectId ?? null,
+          assignedEmployeeId: dto.assignedEmployeeId ?? null,
+          followUpDate: new Date(dto.followUpDate),
+          followUpType: dto.followUpType ?? FollowUpType.CALL,
+          subject: dto.subject.trim(),
+          notes: dto.notes ?? null,
+          outcome: dto.outcome ?? null,
+          status: FollowUpStatus.PENDING,
+          createdBy: userId,
         },
-      },
+        include: {
+          client: { select: { id: true, name: true, phone: true } },
+          enquiry: { select: { id: true, code: true, subject: true, status: true } },
+          assignedEmployee: {
+            select: { id: true, firstName: true, lastName: true },
+          },
+        },
+      });
+
+      if (dto.enquiryStatus && statusMap[dto.enquiryStatus]) {
+        const mappedStatus = statusMap[dto.enquiryStatus];
+        if (mappedStatus === 'CONVERTED' && !enquiry.convertedProjectId && enquiry.clientId) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${companyId}))`;
+          const lastProject = await tx.project.findFirst({
+            where: { companyId, code: { startsWith: 'PRJ-' } },
+            orderBy: { code: 'desc' },
+            select: { code: true },
+          });
+          const lastNum = lastProject?.code
+            ? Number.parseInt(lastProject.code.replace('PRJ-', ''), 10) || 0
+            : 0;
+          const nextCode = `PRJ-${String(lastNum + 1).padStart(4, '0')}`;
+          const createdProject = await tx.project.create({
+            data: {
+              companyId,
+              code: nextCode,
+              name: enquiry.subject || dto.subject.trim(),
+              clientId: enquiry.clientId,
+              description: enquiry.requirements ?? dto.notes ?? null,
+              status: 'Active',
+              priority: 'Medium',
+              paymentStatus: 'Pending',
+            },
+          });
+          await tx.enquiry.update({
+            where: { id: enquiry.id },
+            data: { status: 'CONVERTED', convertedProjectId: createdProject.id },
+          });
+        } else {
+          await tx.enquiry.update({
+            where: { id: enquiry.id },
+            data: { status: mappedStatus },
+          });
+        }
+      }
+
+      return created;
     });
   }
 

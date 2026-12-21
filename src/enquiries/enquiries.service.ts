@@ -13,6 +13,31 @@ import {
 
 @Injectable()
 export class EnquiriesService {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(companyId: string, query: EnquiryQueryDto) {
@@ -121,9 +146,11 @@ export class EnquiriesService {
               requirements: dto.requirements,
               source: dto.source,
               assignedEmployeeId: dto.assignedEmployeeId ?? null,
-              followUpDate: dto.followUpDate
-                ? new Date(`${dto.followUpDate}T00:00:00.000Z`)
-                : null,
+              followUpDate: (() => {
+                if (!dto.followUpDate) return null;
+                const d = new Date(dto.followUpDate);
+                return Number.isNaN(d.getTime()) ? null : d;
+              })(),
               status: EnquiryStatus.NEW,
             },
             include: {
@@ -181,9 +208,11 @@ export class EnquiriesService {
           : {}),
         ...(dto.followUpDate !== undefined
           ? {
-              followUpDate: dto.followUpDate
-                ? new Date(`${dto.followUpDate}T00:00:00.000Z`)
-                : null,
+              followUpDate: (() => {
+                if (!dto.followUpDate) return null;
+                const d = new Date(dto.followUpDate);
+                return Number.isNaN(d.getTime()) ? null : d;
+              })(),
             }
           : {}),
         ...(dto.status !== undefined ? { status: dto.status } : {}),
@@ -199,7 +228,37 @@ export class EnquiriesService {
   }
 
   async updateStatus(companyId: string, id: string, status: EnquiryStatus) {
-    await this.findOne(companyId, id);
+    const existing = await this.findOne(companyId, id);
+    if (status === EnquiryStatus.CONVERTED && !existing.convertedProjectId && existing.clientId) {
+      return this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${companyId}))`;
+        const lastProject = await tx.project.findFirst({
+          where: { companyId, code: { startsWith: 'PRJ-' } },
+          orderBy: { code: 'desc' },
+          select: { code: true },
+        });
+        const lastNum = lastProject?.code
+          ? Number.parseInt(lastProject.code.replace('PRJ-', ''), 10) || 0
+          : 0;
+        const nextCode = `PRJ-${String(lastNum + 1).padStart(4, '0')}`;
+        const createdProject = await tx.project.create({
+          data: {
+            companyId,
+            code: nextCode,
+            name: existing.subject,
+            clientId: existing.clientId!,
+            description: existing.requirements,
+            status: 'Active',
+            priority: 'Medium',
+            paymentStatus: 'Pending',
+          },
+        });
+        return tx.enquiry.update({
+          where: { id },
+          data: { status: EnquiryStatus.CONVERTED, convertedProjectId: createdProject.id },
+        });
+      });
+    }
     return this.prisma.enquiry.update({
       where: { id },
       data: { status },
