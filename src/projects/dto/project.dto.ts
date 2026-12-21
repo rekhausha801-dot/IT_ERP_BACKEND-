@@ -66,6 +66,11 @@ export class CreateProjectDto {
 }
 
 export class UpdateProjectDto {
+  @ApiPropertyOptional({ example: 'Pending' })
+  @IsOptional()
+  @IsString()
+  paymentStatus?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

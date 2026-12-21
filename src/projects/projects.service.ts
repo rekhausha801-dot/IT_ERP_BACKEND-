@@ -81,6 +81,7 @@ export class ProjectsService {
         include: {
           client: { select: { id: true, code: true, name: true } },
           manager: { select: { id: true, firstName: true, lastName: true, email: true } },
+          sourceEnquiry: { select: { id: true, code: true } },
         },
         orderBy: { createdAt: 'desc' },
       }),
