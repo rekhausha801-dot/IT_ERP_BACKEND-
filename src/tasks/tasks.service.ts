@@ -20,6 +20,7 @@ export class TasksService {
     projectId: string,
     milestoneId?: string,
     assignedEmployeeId?: string,
+    validateProjectMembership = true,
   ) {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, companyId },
@@ -43,6 +44,19 @@ export class TasksService {
       });
       if (!emp) {
         throw new BadRequestException('Assigned employee not found or inactive in your company');
+      }
+
+      if (validateProjectMembership) {
+        const isTeamLeader = project.teamLeaderId === assignedEmployeeId;
+        if (!isTeamLeader) {
+          const membership = await this.prisma.projectMember.findFirst({
+            where: { companyId, projectId, employeeId: assignedEmployeeId },
+            select: { id: true },
+          });
+          if (!membership) {
+            throw new BadRequestException('Assigned employee must be a member of this project');
+          }
+        }
       }
     }
 
@@ -107,11 +121,16 @@ export class TasksService {
       throw new NotFoundException('Task not found for this company');
     }
 
+    const assigneeChanged =
+      dto.assignedEmployeeId !== undefined &&
+      (dto.assignedEmployeeId || null) !== (existing.assignedEmployeeId || null);
+
     await this.validateRelations(
       companyId,
       existing.projectId,
       dto.milestoneId,
       dto.assignedEmployeeId,
+      assigneeChanged,
     );
 
     const dueDate = dto.dueDate ? new Date(dto.dueDate) : undefined;
