@@ -102,19 +102,50 @@ export class AttendanceService {
     if (!existing || !existing.checkIn) {
       throw new BadRequestException('No check-in record found for today');
     }
+    if (existing.checkOut) {
+      throw new BadRequestException('Already checked out');
+    }
 
     const now = new Date();
+    let teaBreakDuration = existing.teaBreakDuration || 0;
+    let lunchDuration = existing.lunchDuration || 0;
+
+    const openTeaStart = this.activeBreakStarts.get(`${existing.id}:break`);
+    if (openTeaStart) {
+      this.activeBreakStarts.delete(`${existing.id}:break`);
+      teaBreakDuration += Math.max(1, Math.round((now.getTime() - openTeaStart) / 60000));
+    }
+    const openLunchStart = this.activeBreakStarts.get(`${existing.id}:lunch`);
+    if (openLunchStart) {
+      this.activeBreakStarts.delete(`${existing.id}:lunch`);
+      lunchDuration += Math.max(1, Math.round((now.getTime() - openLunchStart) / 60000));
+    }
+    const breakDuration = teaBreakDuration + lunchDuration;
+
     const workHours = Number(
       ((now.getTime() - existing.checkIn.getTime()) / (1000 * 60 * 60)).toFixed(2),
     );
-    const overtime = workHours > 8 ? Number((workHours - 8).toFixed(2)) : 0;
+    const netHours = Math.max(0, workHours - breakDuration / 60);
+    const status =
+      netHours >= 8
+        ? existing.status === 'LATE'
+          ? 'LATE'
+          : 'PRESENT'
+        : netHours >= 4
+          ? 'HALF_DAY'
+          : 'ABSENT';
+    const overtime = netHours > 8 ? Number((netHours - 8).toFixed(2)) : 0;
 
     return this.prisma.attendance.update({
       where: { id: existing.id },
       data: {
         checkOut: now,
+        teaBreakDuration,
+        lunchDuration,
+        breakDuration,
         workHours,
         overtime,
+        status,
         ...(dto.location ? { location: dto.location } : {}),
         ...(dto.notes ? { notes: dto.notes } : {}),
       },
@@ -247,7 +278,11 @@ export class AttendanceService {
     ]);
 
     return {
-      data: items,
+      data: items.map((r) => ({
+        ...r,
+        isOnBreak: this.activeBreakStarts.has(`${r.id}:break`),
+        isOnLunch: this.activeBreakStarts.has(`${r.id}:lunch`),
+      })),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
   }
@@ -272,6 +307,101 @@ export class AttendanceService {
         ...(dto.checkOut ? { checkOut: new Date(dto.checkOut) } : {}),
         ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
       },
+    });
+  }
+
+  private readonly activeBreakStarts = new Map<string, number>();
+
+  async recordBreakOrOt(
+    companyId: string,
+    employeeId: string | null | undefined,
+    action: string,
+  ) {
+    if (!employeeId) {
+      throw new BadRequestException('Employee profile not linked to user');
+    }
+    const today = this.getTodayDate();
+    const record = await this.prisma.attendance.findFirst({
+      where: { companyId, employeeId, date: today },
+      include: { employee: { select: { employeeCode: true, firstName: true, lastName: true } } },
+    });
+    if (!record || !record.checkIn) {
+      throw new BadRequestException('Punch in first before recording break, lunch, or OT');
+    }
+    const isOt = action === 'ot_in' || action === 'ot_out';
+    if (!isOt && record.checkOut) {
+      throw new BadRequestException('Cannot record break or lunch after punch out');
+    }
+    if (isOt && !record.checkOut) {
+      throw new BadRequestException('Punch out first before starting Overtime');
+    }
+
+    const typeKey = action.startsWith('break')
+      ? 'break'
+      : action.startsWith('lunch')
+        ? 'lunch'
+        : 'ot';
+
+    if (typeKey === 'ot') {
+      if (action === 'ot_in') {
+        if (record.otIn) {
+          throw new BadRequestException('OT Punch In already recorded for today');
+        }
+        return this.prisma.attendance.update({
+          where: { id: record.id },
+          data: { otIn: new Date() },
+          include: { employee: { select: { employeeCode: true, firstName: true, lastName: true } } },
+        });
+      }
+      if (!record.otIn) {
+        throw new BadRequestException('No active OT session to punch out');
+      }
+      if (record.otOut) {
+        throw new BadRequestException('OT Punch Out already recorded for today');
+      }
+      const now = new Date();
+      const elapsedMins = Math.max(1, Math.round((now.getTime() - record.otIn.getTime()) / 60000));
+      const addedHours = Number((elapsedMins / 60).toFixed(2));
+      return this.prisma.attendance.update({
+        where: { id: record.id },
+        data: {
+          otOut: now,
+          overtime: Number(record.overtime || 0) + addedHours,
+        },
+        include: { employee: { select: { employeeCode: true, firstName: true, lastName: true } } },
+      });
+    }
+
+    const mapKey = `${record.id}:${typeKey}`;
+
+    if (action.endsWith('_start') || action === 'ot_in') {
+      if (this.activeBreakStarts.has(mapKey)) {
+        throw new BadRequestException(`${typeKey} is already active`);
+      }
+      this.activeBreakStarts.set(mapKey, Date.now());
+      return record;
+    }
+
+    const startedAt = this.activeBreakStarts.get(mapKey);
+    if (!startedAt) {
+      throw new BadRequestException(`No active ${typeKey} session to end`);
+    }
+    this.activeBreakStarts.delete(mapKey);
+    const elapsedMins = Math.max(1, Math.round((Date.now() - startedAt) / 60000));
+
+    const teaBreakDuration =
+      (record.teaBreakDuration || 0) + (typeKey === 'break' ? elapsedMins : 0);
+    const lunchDuration =
+      (record.lunchDuration || 0) + (typeKey === 'lunch' ? elapsedMins : 0);
+
+    return this.prisma.attendance.update({
+      where: { id: record.id },
+      data: {
+        teaBreakDuration,
+        lunchDuration,
+        breakDuration: teaBreakDuration + lunchDuration,
+      },
+      include: { employee: { select: { employeeCode: true, firstName: true, lastName: true } } },
     });
   }
 

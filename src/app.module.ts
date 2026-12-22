@@ -9,6 +9,8 @@ import { EmployeesModule } from './employees/employees.module';
 import { EventsModule } from './modules/events/events.module';
 import { SuperAdminModule } from './super-admin/super-admin.module';
 import { AttendanceModule } from './attendance/attendance.module';
+import { PermissionsModule } from './permissions/permissions.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { ShiftsModule } from './shifts/shifts.module';
 import { ClientDashboardModule } from './client-dashboard/client-dashboard.module';
 import { ClientsModule } from './clients/clients.module';
@@ -33,6 +35,8 @@ import { ProjectsModule } from './projects/projects.module';
     EventsModule,
     SuperAdminModule,
     AttendanceModule,
+    PermissionsModule,
+    NotificationsModule,
     ShiftsModule,
     ClientDashboardModule,
     ClientsModule,
