@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateMilestoneDto, UpdateMilestoneDto } from './dto/milestone.dto';
 
@@ -40,11 +40,23 @@ export class MilestonesService {
     const dueDate = new Date(dto.dueDate);
     this.validateDueDateWithinProject(dueDate, project);
 
+    const trimmedName = dto.name.trim();
+    const dup = await this.prisma.milestone.findFirst({
+      where: {
+        companyId,
+        projectId: project.id,
+        name: { equals: trimmedName, mode: 'insensitive' },
+      },
+    });
+    if (dup) {
+      throw new ConflictException('A milestone with this name already exists in this project');
+    }
+
     return this.prisma.milestone.create({
       data: {
         companyId,
         projectId: project.id,
-        name: dto.name.trim(),
+        name: trimmedName,
         description: dto.description ?? null,
         dueDate,
         status: dto.status ?? 'Not Started',
@@ -70,6 +82,21 @@ export class MilestonesService {
       this.validateDueDateWithinProject(dueDate, existing.project);
     }
 
+    if (dto.name !== undefined) {
+      const trimmedName = dto.name.trim();
+      const dup = await this.prisma.milestone.findFirst({
+        where: {
+          companyId,
+          projectId: existing.projectId,
+          name: { equals: trimmedName, mode: 'insensitive' },
+          id: { not: id },
+        },
+      });
+      if (dup) {
+        throw new ConflictException('A milestone with this name already exists in this project');
+      }
+    }
+
     return this.prisma.milestone.update({
       where: { id },
       data: {
@@ -83,5 +110,19 @@ export class MilestonesService {
         tasks: { select: { id: true, title: true, status: true, dueDate: true } },
       },
     });
+  }
+
+  async remove(companyId: string, id: string) {
+    const existing = await this.prisma.milestone.findFirst({
+      where: { id, companyId },
+      include: { _count: { select: { tasks: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException('Milestone not found for this company');
+    }
+    if (existing._count.tasks > 0) {
+      throw new BadRequestException('Cannot delete milestone that has existing tasks');
+    }
+    return this.prisma.milestone.delete({ where: { id } });
   }
 }

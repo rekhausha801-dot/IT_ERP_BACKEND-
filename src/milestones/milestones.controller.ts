@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -29,5 +29,10 @@ export class MilestonesController {
     @Body() dto: UpdateMilestoneDto,
   ) {
     return this.milestonesService.update(user.companyId, id, dto);
+  }
+
+  @Delete(':id')
+  remove(@CurrentUser() user: { companyId: string }, @Param('id') id: string) {
+    return this.milestonesService.remove(user.companyId, id);
   }
 }

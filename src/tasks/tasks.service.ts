@@ -148,10 +148,13 @@ export class TasksService {
       throw new ForbiddenException('No employee profile linked to this user');
     }
     const existing = await this.prisma.task.findFirst({
-      where: { id: taskId, companyId, assignedEmployeeId: employeeId },
+      where: { id: taskId, companyId },
     });
     if (!existing) {
-      throw new NotFoundException('Task not found for this employee');
+      throw new NotFoundException('Task not found');
+    }
+    if (existing.assignedEmployeeId !== employeeId) {
+      throw new ForbiddenException('Only the assigned employee can update task status');
     }
     return this.prisma.task.update({
       where: { id: taskId },
@@ -220,6 +223,11 @@ export class TasksService {
         status: dto.status ?? 'To Do',
         priority: dto.priority ?? 'Medium',
         dueDate,
+        startDate: dto.startDate ? new Date(dto.startDate) : null,
+        module: dto.module ?? null,
+        taskType: dto.taskType ?? null,
+        estimatedHours: dto.estimatedHours !== undefined ? Number(dto.estimatedHours) : null,
+        remarks: dto.remarks ?? null,
       },
       include: {
         project: { select: { id: true, code: true, name: true } },
@@ -275,9 +283,13 @@ export class TasksService {
         ...(dto.assignedEmployeeId !== undefined ? { assignedEmployeeId: dto.assignedEmployeeId || null } : {}),
         ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
-        ...(dto.status !== undefined ? { status: dto.status } : {}),
         ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
         ...(dueDate !== undefined ? { dueDate } : {}),
+        ...(dto.startDate !== undefined ? { startDate: dto.startDate ? new Date(dto.startDate) : null } : {}),
+        ...(dto.module !== undefined ? { module: dto.module || null } : {}),
+        ...(dto.taskType !== undefined ? { taskType: dto.taskType || null } : {}),
+        ...(dto.estimatedHours !== undefined ? { estimatedHours: dto.estimatedHours !== null ? Number(dto.estimatedHours) : null } : {}),
+        ...(dto.remarks !== undefined ? { remarks: dto.remarks || null } : {}),
       },
       include: {
         project: { select: { id: true, code: true, name: true } },
