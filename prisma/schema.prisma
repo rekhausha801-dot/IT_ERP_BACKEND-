@@ -322,21 +322,25 @@ model Employee {
 }
 
 model Attendance {
-  id            String           @id @default(uuid())
-  companyId     String
-  branchId      String?
-  employeeId    String
-  date          DateTime         @db.Date
-  checkIn       DateTime?
-  checkOut      DateTime?
-  status        AttendanceStatus @default(PRESENT)
-  workHours     Float?
-  breakDuration Int?             @default(0)
-  overtime      Float?
-  notes         String?
-  location      String?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  id               String           @id @default(uuid())
+  companyId        String
+  branchId         String?
+  employeeId       String
+  date             DateTime         @db.Date
+  checkIn          DateTime?
+  checkOut         DateTime?
+  otIn             DateTime?
+  otOut            DateTime?
+  status           AttendanceStatus @default(PRESENT)
+  workHours        Float?
+  breakDuration    Int?             @default(0)
+  teaBreakDuration Int              @default(0)
+  lunchDuration    Int              @default(0)
+  overtime         Float?
+  notes            String?
+  location         String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   company     Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
   branch      Branch?                @relation(fields: [branchId], references: [id], onDelete: SetNull)
@@ -518,8 +522,8 @@ model Client {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
-  company             Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  relationshipManager Employee?           @relation("ClientRelationshipManager", fields: [relationshipManagerId], references: [id], onDelete: SetNull)
+  company             Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  relationshipManager Employee?       @relation("ClientRelationshipManager", fields: [relationshipManagerId], references: [id], onDelete: SetNull)
   projects            Project[]
   events              Event[]
   enquiries           Enquiry[]
@@ -1014,13 +1018,12 @@ model Enquiry {
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
-  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  client             Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  assignedEmployee   Employee?           @relation("EnquiryAssignee", fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
-  convertedProject   Project?            @relation("EnquiryConvertedProject", fields: [convertedProjectId], references: [id], onDelete: SetNull)
-  followUps          FollowUp[]
-  communications     Communication[]
-  clientRequirements ClientRequirement[]
+  company          Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client           Client?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  assignedEmployee Employee?       @relation("EnquiryAssignee", fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
+  convertedProject Project?        @relation("EnquiryConvertedProject", fields: [convertedProjectId], references: [id], onDelete: SetNull)
+  followUps        FollowUp[]
+  communications   Communication[]
 
   @@unique([companyId, code])
   @@index([companyId])
