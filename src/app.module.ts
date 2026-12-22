@@ -19,6 +19,11 @@ import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { MilestonesModule } from './milestones/milestones.module';
 import { TasksModule } from './tasks/tasks.module';
 import { ProjectDashboardModule } from './project-dashboard/project-dashboard.module';
+import { ResourceAllocationsModule } from './resource-allocations/resource-allocations.module';
+import { ClientPaymentsModule } from './client-payments/client-payments.module';
+import { ClientInvoicesModule } from './client-invoices/client-invoices.module';
+import { ClientReportsModule } from './client-reports/client-reports.module';
+import { ClientRequirementsModule } from './client-requirements/client-requirements.module';
 import { ProjectsModule } from './projects/projects.module';
 
 @Module({
@@ -45,6 +50,11 @@ import { ProjectsModule } from './projects/projects.module';
     MilestonesModule,
     TasksModule,
     ProjectDashboardModule,
+    ResourceAllocationsModule,
+    ClientPaymentsModule,
+    ClientInvoicesModule,
+    ClientReportsModule,
+    ClientRequirementsModule,
     ProjectsModule,
   ],
 })
