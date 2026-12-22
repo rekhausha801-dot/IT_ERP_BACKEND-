@@ -33,6 +33,14 @@ export class ProjectsController {
     return this.projectsService.findAll(companyId, query);
   }
 
+  @Get(':projectId/members')
+  getMembers(
+    @CurrentUser('companyId') companyId: string,
+    @Param('projectId') projectId: string,
+  ) {
+    return this.projectsService.getMembers(companyId, projectId);
+  }
+
   @Get(':id')
   findOne(
     @CurrentUser('companyId') companyId: string,

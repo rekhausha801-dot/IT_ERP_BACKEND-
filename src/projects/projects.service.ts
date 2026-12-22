@@ -16,10 +16,33 @@ import {
 export class ProjectsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private stripNulls<T>(value: T): T {
+    if (value === null || value === undefined) return value;
+    if (Array.isArray(value)) {
+      return value.map((item) => this.stripNulls(item)) as unknown as T;
+    }
+    if (
+      typeof value === 'object' &&
+      !(value instanceof Date) &&
+      !Prisma.Decimal.isDecimal(value)
+    ) {
+      const cleaned: Record<string, unknown> = {};
+      for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+        if (val !== null) {
+          cleaned[key] = this.stripNulls(val);
+        }
+      }
+      return cleaned as T;
+    }
+    return value;
+  }
+
   private async validateClientAndManager(
     companyId: string,
     clientId?: string,
     managerId?: string,
+    teamLeaderId?: string | null,
+    memberIds?: string[],
   ) {
     if (clientId) {
       const client = await this.prisma.client.findFirst({
@@ -42,6 +65,29 @@ export class ProjectsService {
       if (!user || !emp) {
         throw new BadRequestException(
           'Project manager must be an active employee with a linked user in your company',
+        );
+      }
+    }
+
+    if (teamLeaderId) {
+      const leader = await this.prisma.employee.findFirst({
+        where: { id: teamLeaderId, companyId, isActive: true },
+      });
+      if (!leader) {
+        throw new BadRequestException(
+          'Team leader must be an active employee in your company',
+        );
+      }
+    }
+
+    if (memberIds?.length) {
+      const uniqueIds = Array.from(new Set(memberIds));
+      const count = await this.prisma.employee.count({
+        where: { id: { in: uniqueIds }, companyId, isActive: true },
+      });
+      if (count !== uniqueIds.length) {
+        throw new BadRequestException(
+          'All team members must be active employees in your company',
         );
       }
     }
@@ -81,6 +127,13 @@ export class ProjectsService {
         include: {
           client: { select: { id: true, code: true, name: true } },
           manager: { select: { id: true, firstName: true, lastName: true, email: true } },
+          teamLeader: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+          projectMembers: {
+            include: {
+              employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+            },
+          },
+          sourceEnquiry: { select: { id: true, code: true } },
         },
         orderBy: { createdAt: 'desc' },
       }),
@@ -88,7 +141,7 @@ export class ProjectsService {
     ]);
 
     return {
-      items,
+      items: items.map((item) => this.stripNulls(item)),
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
   }
@@ -99,15 +152,85 @@ export class ProjectsService {
       include: {
         client: { select: { id: true, code: true, name: true, email: true, phone: true } },
         manager: { select: { id: true, firstName: true, lastName: true, email: true } },
+        teamLeader: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+        projectMembers: {
+          include: {
+            employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+          },
+        },
         sourceEnquiry: { select: { id: true, code: true, subject: true } },
       },
     });
     if (!project) throw new NotFoundException('Project not found');
-    return project;
+    return this.stripNulls(project);
+  }
+
+  async getMembers(companyId: string, projectId: string) {
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, companyId },
+      select: {
+        id: true,
+        teamLeader: {
+          select: {
+            id: true,
+            employeeCode: true,
+            firstName: true,
+            lastName: true,
+            isActive: true,
+          },
+        },
+        projectMembers: {
+          where: { companyId },
+          include: {
+            employee: {
+              select: {
+                id: true,
+                employeeCode: true,
+                firstName: true,
+                lastName: true,
+                isActive: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    const memberMap = new Map<string, { id: string; name: string }>();
+    const addEmployee = (emp?: {
+      id: string;
+      employeeCode?: string | null;
+      firstName: string;
+      lastName: string;
+      isActive: boolean;
+    } | null) => {
+      if (!emp || !emp.isActive || memberMap.has(emp.id)) return;
+      const name = `${emp.firstName} ${emp.lastName}`.trim() || emp.employeeCode || 'Employee';
+      memberMap.set(emp.id, { id: emp.id, name });
+    };
+
+    if (project.teamLeader) {
+      addEmployee(project.teamLeader);
+    }
+    for (const pm of project.projectMembers) {
+      addEmployee(pm.employee);
+    }
+
+    return Array.from(memberMap.values());
   }
 
   async create(companyId: string, dto: CreateProjectDto) {
-    await this.validateClientAndManager(companyId, dto.clientId, dto.managerId);
+    await this.validateClientAndManager(
+      companyId,
+      dto.clientId,
+      dto.managerId,
+      dto.teamLeaderId,
+      dto.memberIds,
+    );
 
     if (dto.enquiryId) {
       const enquiry = await this.prisma.enquiry.findFirst({
@@ -156,19 +279,50 @@ export class ProjectsService {
               code: nextCode,
               clientId: dto.clientId,
               managerId: dto.managerId ?? null,
+              teamLeaderId: dto.teamLeaderId ?? null,
+              assignedTeam: dto.assignedTeam ?? null,
               name: dto.name.trim(),
+              projectType: dto.projectType ?? null,
+              category: dto.category ?? null,
               description: dto.description ?? null,
               status: dto.status ?? 'Active',
               priority: dto.priority ?? 'Medium',
               projectValue: dto.projectValue ?? null,
+              advanceAmount: dto.advanceAmount ?? null,
               paymentStatus: dto.paymentStatus ?? 'Pending',
+              paymentTerms: dto.paymentTerms ?? 'Net 30',
+              paymentNotes: dto.paymentNotes ?? null,
+              objectives: dto.objectives ?? null,
+              scope: dto.scope ?? null,
+              techStack: dto.techStack ?? [],
+              requiredSkills: dto.requiredSkills ?? [],
+              deliverables: dto.deliverables ?? [],
               startDate: dto.startDate ? new Date(`${dto.startDate}T00:00:00.000Z`) : null,
               deadline: dto.deadline ? new Date(`${dto.deadline}T00:00:00.000Z`) : null,
               isActive: (dto.status ?? 'Active') !== 'Archived',
+              ...(dto.memberIds?.length
+                ? {
+                    projectMembers: {
+                      createMany: {
+                        data: Array.from(new Set(dto.memberIds)).map((employeeId) => ({
+                          companyId,
+                          employeeId,
+                        })),
+                        skipDuplicates: true,
+                      },
+                    },
+                  }
+                : {}),
             },
             include: {
               client: { select: { id: true, code: true, name: true } },
               manager: { select: { id: true, firstName: true, lastName: true } },
+              teamLeader: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+              projectMembers: {
+                include: {
+                  employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+                },
+              },
             },
           });
 
@@ -182,7 +336,7 @@ export class ProjectsService {
             });
           }
 
-          return project;
+          return this.stripNulls(project);
         });
       } catch (error) {
         const isCodeConflict =
@@ -201,31 +355,73 @@ export class ProjectsService {
 
   async update(companyId: string, id: string, dto: UpdateProjectDto) {
     await this.findOne(companyId, id);
-    await this.validateClientAndManager(companyId, dto.clientId, dto.managerId);
+    await this.validateClientAndManager(
+      companyId,
+      dto.clientId,
+      dto.managerId,
+      dto.teamLeaderId,
+      dto.memberIds,
+    );
 
-    return this.prisma.project.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.clientId !== undefined ? { clientId: dto.clientId } : {}),
-        ...(dto.managerId !== undefined ? { managerId: dto.managerId } : {}),
-        ...(dto.description !== undefined ? { description: dto.description } : {}),
-        ...(dto.status !== undefined
-          ? { status: dto.status, isActive: dto.status !== 'Archived' }
-          : {}),
-        ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
-        ...(dto.projectValue !== undefined ? { projectValue: dto.projectValue } : {}),
-        ...(dto.startDate !== undefined
-          ? { startDate: dto.startDate ? new Date(`${dto.startDate}T00:00:00.000Z`) : null }
-          : {}),
-        ...(dto.deadline !== undefined
-          ? { deadline: dto.deadline ? new Date(`${dto.deadline}T00:00:00.000Z`) : null }
-          : {}),
-      },
-      include: {
-        client: { select: { id: true, code: true, name: true } },
-        manager: { select: { id: true, firstName: true, lastName: true } },
-      },
+    const uniqueMemberIds =
+      dto.memberIds !== undefined ? Array.from(new Set(dto.memberIds)) : undefined;
+
+    return this.prisma.$transaction(async (tx) => {
+      if (uniqueMemberIds !== undefined) {
+        await tx.projectMember.deleteMany({ where: { projectId: id } });
+        if (uniqueMemberIds.length > 0) {
+          await tx.projectMember.createMany({
+            data: uniqueMemberIds.map((employeeId) => ({ companyId, projectId: id, employeeId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+
+      const updated = await tx.project.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.projectType !== undefined ? { projectType: dto.projectType } : {}),
+          ...(dto.category !== undefined ? { category: dto.category } : {}),
+          ...(dto.clientId !== undefined ? { clientId: dto.clientId } : {}),
+          ...(dto.managerId !== undefined ? { managerId: dto.managerId || null } : {}),
+          ...(dto.teamLeaderId !== undefined ? { teamLeaderId: dto.teamLeaderId || null } : {}),
+          ...(dto.assignedTeam !== undefined ? { assignedTeam: dto.assignedTeam || null } : {}),
+          ...(dto.description !== undefined ? { description: dto.description } : {}),
+          ...(dto.status !== undefined
+            ? { status: dto.status, isActive: dto.status !== 'Archived' }
+            : {}),
+          ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+          ...(dto.projectValue !== undefined ? { projectValue: dto.projectValue } : {}),
+          ...(dto.advanceAmount !== undefined ? { advanceAmount: dto.advanceAmount } : {}),
+          ...(dto.paymentStatus !== undefined ? { paymentStatus: dto.paymentStatus } : {}),
+          ...(dto.paymentTerms !== undefined ? { paymentTerms: dto.paymentTerms } : {}),
+          ...(dto.paymentNotes !== undefined ? { paymentNotes: dto.paymentNotes } : {}),
+          ...(dto.objectives !== undefined ? { objectives: dto.objectives } : {}),
+          ...(dto.scope !== undefined ? { scope: dto.scope } : {}),
+          ...(dto.techStack !== undefined ? { techStack: dto.techStack } : {}),
+          ...(dto.requiredSkills !== undefined ? { requiredSkills: dto.requiredSkills } : {}),
+          ...(dto.deliverables !== undefined ? { deliverables: dto.deliverables } : {}),
+          ...(dto.startDate !== undefined
+            ? { startDate: dto.startDate ? new Date(`${dto.startDate}T00:00:00.000Z`) : null }
+            : {}),
+          ...(dto.deadline !== undefined
+            ? { deadline: dto.deadline ? new Date(`${dto.deadline}T00:00:00.000Z`) : null }
+            : {}),
+        },
+        include: {
+          client: { select: { id: true, code: true, name: true } },
+          manager: { select: { id: true, firstName: true, lastName: true } },
+          teamLeader: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+          projectMembers: {
+            include: {
+              employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+            },
+          },
+        },
+      });
+
+      return this.stripNulls(updated);
     });
   }
 

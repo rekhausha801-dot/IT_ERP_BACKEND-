@@ -16,6 +16,9 @@ import { ClientDashboardModule } from './client-dashboard/client-dashboard.modul
 import { ClientsModule } from './clients/clients.module';
 import { EnquiriesModule } from './enquiries/enquiries.module';
 import { FollowUpsModule } from './follow-ups/follow-ups.module';
+import { MilestonesModule } from './milestones/milestones.module';
+import { TasksModule } from './tasks/tasks.module';
+import { ProjectDashboardModule } from './project-dashboard/project-dashboard.module';
 import { ProjectsModule } from './projects/projects.module';
 
 @Module({
@@ -39,6 +42,9 @@ import { ProjectsModule } from './projects/projects.module';
     ClientsModule,
     EnquiriesModule,
     FollowUpsModule,
+    MilestonesModule,
+    TasksModule,
+    ProjectDashboardModule,
     ProjectsModule,
   ],
 })

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsArray,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -37,6 +38,22 @@ export class CreateProjectDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  teamLeaderId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  assignedTeam?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  memberIds?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   description?: string;
 
   @ApiPropertyOptional({ default: 'Active' })
@@ -49,10 +66,63 @@ export class CreateProjectDto {
   @IsString()
   priority?: string;
 
+  @ApiPropertyOptional({ example: 'Fixed Bid' })
+  @IsOptional()
+  @IsString()
+  projectType?: string;
+
+  @ApiPropertyOptional({ example: 'Web Development' })
+  @IsOptional()
+  @IsString()
+  category?: string;
+
   @ApiPropertyOptional({ example: 500000 })
   @IsOptional()
   @IsNumber()
   projectValue?: number;
+
+  @ApiPropertyOptional({ example: 100000 })
+  @IsOptional()
+  @IsNumber()
+  advanceAmount?: number;
+
+  @ApiPropertyOptional({ default: 'Net 30' })
+  @IsOptional()
+  @IsString()
+  paymentTerms?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  paymentNotes?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  objectives?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  scope?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  techStack?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  requiredSkills?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  deliverables?: string[];
 
   @ApiPropertyOptional({ example: '2026-12-20' })
   @IsOptional()
@@ -66,6 +136,11 @@ export class CreateProjectDto {
 }
 
 export class UpdateProjectDto {
+  @ApiPropertyOptional({ example: 'Pending' })
+  @IsOptional()
+  @IsString()
+  paymentStatus?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -85,6 +160,22 @@ export class UpdateProjectDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  teamLeaderId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  assignedTeam?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  memberIds?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
   description?: string;
 
   @ApiPropertyOptional()
@@ -97,10 +188,63 @@ export class UpdateProjectDto {
   @IsString()
   priority?: string;
 
+  @ApiPropertyOptional({ example: 'Fixed Bid' })
+  @IsOptional()
+  @IsString()
+  projectType?: string;
+
+  @ApiPropertyOptional({ example: 'Web Development' })
+  @IsOptional()
+  @IsString()
+  category?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsNumber()
   projectValue?: number;
+
+  @ApiPropertyOptional({ example: 100000 })
+  @IsOptional()
+  @IsNumber()
+  advanceAmount?: number;
+
+  @ApiPropertyOptional({ default: 'Net 30' })
+  @IsOptional()
+  @IsString()
+  paymentTerms?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  paymentNotes?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  objectives?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  scope?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  techStack?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  requiredSkills?: string[];
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  deliverables?: string[];
 
   @ApiPropertyOptional()
   @IsOptional()

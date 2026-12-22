@@ -16,10 +16,15 @@ export class CreateFollowUpDto {
   @IsNotEmpty()
   clientId!: string;
 
-  @ApiPropertyOptional()
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  enquiryId!: string;
+
+  @ApiPropertyOptional({ example: 'Follow-up' })
   @IsOptional()
   @IsString()
-  enquiryId?: string;
+  enquiryStatus?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -57,10 +62,15 @@ export class CreateFollowUpDto {
 }
 
 export class UpdateFollowUpDto {
-  @ApiPropertyOptional()
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  enquiryId!: string;
+
+  @ApiPropertyOptional({ example: 'Follow-up' })
   @IsOptional()
   @IsString()
-  enquiryId?: string;
+  enquiryStatus?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -139,10 +149,15 @@ export class CreateCommunicationDto {
   @IsNotEmpty()
   clientId!: string;
 
-  @ApiPropertyOptional()
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  enquiryId!: string;
+
+  @ApiPropertyOptional({ example: 'Follow-up' })
   @IsOptional()
   @IsString()
-  enquiryId?: string;
+  enquiryStatus?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
