@@ -1,10 +1,80 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
+import { MailService } from '../mail/mail.service';
 import { CreateTaskDto, UpdateTaskDto } from './dto/task.dto';
 
 @Injectable()
 export class TasksService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(TasksService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailService: MailService,
+    private readonly configService: ConfigService,
+  ) { }
+
+  private escapeHtml(val: string): string {
+    return val
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  private async sendAssignmentEmail(
+    task: {
+      title: string;
+      description?: string | null;
+      dueDate?: Date | null;
+      project?: { name: string } | null;
+      assignedEmployee?: { firstName: string; lastName: string; email?: string | null } | null;
+    },
+    assignerName: string,
+  ): Promise<string | undefined> {
+    const emp = task.assignedEmployee;
+    if (!emp) return undefined;
+    if (!emp.email) {
+      return 'Task assigned, but email not sent (employee has no email)';
+    }
+
+    const appUrl =
+      this.configService.get<string>('APP_URL') ||
+      this.configService.get<string>('FRONTEND_URL') ||
+      'http://localhost:5173';
+    const myTasksUrl = `${appUrl}/app/employee/projects-tasks`;
+    const dueStr = task.dueDate ? task.dueDate.toISOString().split('T')[0] : 'Not set';
+    const html = `
+      <p>Hello ${this.escapeHtml(`${emp.firstName} ${emp.lastName}`.trim())},</p>
+      <p>You have been assigned a new task by <strong>${this.escapeHtml(assignerName)}</strong>:</p>
+      <ul>
+        <li><strong>Task:</strong> ${this.escapeHtml(task.title)}</li>
+        <li><strong>Project:</strong> ${this.escapeHtml(task.project?.name || '—')}</li>
+        <li><strong>Description:</strong> ${this.escapeHtml(task.description || '—')}</li>
+        <li><strong>Due Date:</strong> ${this.escapeHtml(dueStr)}</li>
+      </ul>
+      <p><a href="${this.escapeHtml(myTasksUrl)}">View My Tasks</a></p>
+    `;
+
+    try {
+      const info = (await Promise.race([
+        this.mailService.sendMail({
+          to: emp.email,
+          subject: `Task Assigned: ${task.title}`,
+          html,
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('SMTP timeout')), 15000)),
+      ])) as { messageId?: string; accepted?: unknown; rejected?: unknown; response?: string };
+      this.logger.log(
+        `Task assignment email sent to ${emp.email}: messageId=${info?.messageId}, accepted=${JSON.stringify(info?.accepted)}, rejected=${JSON.stringify(info?.rejected)}, response=${info?.response}`,
+      );
+      return undefined;
+    } catch (err) {
+      this.logger.error(`Failed to send task assignment email to ${emp.email}`, err);
+      return 'Task assigned, but email not sent';
+    }
+  }
 
   private validateDueDateWithinProject(dueDate: Date, project: { startDate: Date | null; deadline: Date | null }) {
     if (project.startDate && dueDate < project.startDate) {
@@ -20,13 +90,17 @@ export class TasksService {
     projectId: string,
     milestoneId?: string,
     assignedEmployeeId?: string,
-    validateProjectMembership = true,
+    userId?: string,
+    roleName?: string,
   ) {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, companyId },
     });
     if (!project) {
       throw new NotFoundException('Project not found for this company');
+    }
+    if (roleName === 'PROJECT_MANAGER' && userId && project.managerId !== userId) {
+      throw new ForbiddenException('You can only manage tasks for your own projects');
     }
 
     if (milestoneId) {
@@ -45,30 +119,65 @@ export class TasksService {
       if (!emp) {
         throw new BadRequestException('Assigned employee not found or inactive in your company');
       }
-
-      if (validateProjectMembership) {
-        const isTeamLeader = project.teamLeaderId === assignedEmployeeId;
-        if (!isTeamLeader) {
-          const membership = await this.prisma.projectMember.findFirst({
-            where: { companyId, projectId, employeeId: assignedEmployeeId },
-            select: { id: true },
-          });
-          if (!membership) {
-            throw new BadRequestException('Assigned employee must be a member of this project');
-          }
-        }
-      }
     }
 
     return project;
   }
 
-  async findAll(companyId: string, projectId?: string, milestoneId?: string) {
+  async findMyTasks(companyId: string, employeeId?: string | null) {
+    if (!employeeId) {
+      throw new ForbiddenException('No employee profile linked to this user');
+    }
+    return this.prisma.task.findMany({
+      where: { companyId, assignedEmployeeId: employeeId },
+      include: {
+        project: { select: { id: true, code: true, name: true } },
+        milestone: { select: { id: true, name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async updateMyTaskStatus(
+    companyId: string,
+    employeeId: string | null | undefined,
+    taskId: string,
+    status: string,
+  ) {
+    if (!employeeId) {
+      throw new ForbiddenException('No employee profile linked to this user');
+    }
+    const existing = await this.prisma.task.findFirst({
+      where: { id: taskId, companyId, assignedEmployeeId: employeeId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Task not found for this employee');
+    }
+    return this.prisma.task.update({
+      where: { id: taskId },
+      data: { status },
+      include: {
+        project: { select: { id: true, code: true, name: true } },
+        milestone: { select: { id: true, name: true } },
+      },
+    });
+  }
+
+  async findAll(
+    companyId: string,
+    projectId?: string,
+    milestoneId?: string,
+    userId?: string,
+    roleName?: string,
+  ) {
     return this.prisma.task.findMany({
       where: {
         companyId,
         ...(projectId ? { projectId } : {}),
         ...(milestoneId ? { milestoneId } : {}),
+        ...(roleName === 'PROJECT_MANAGER' && userId
+          ? { project: { companyId, managerId: userId } }
+          : {}),
       },
       include: {
         project: { select: { id: true, code: true, name: true } },
@@ -79,12 +188,20 @@ export class TasksService {
     });
   }
 
-  async create(companyId: string, dto: CreateTaskDto) {
+  async create(
+    companyId: string,
+    dto: CreateTaskDto,
+    assignerName = 'Manager',
+    userId?: string,
+    roleName?: string,
+  ) {
     const project = await this.validateRelations(
       companyId,
       dto.projectId,
       dto.milestoneId,
       dto.assignedEmployeeId,
+      userId,
+      roleName,
     );
 
     const dueDate = dto.dueDate ? new Date(dto.dueDate) : null;
@@ -92,7 +209,7 @@ export class TasksService {
       this.validateDueDateWithinProject(dueDate, project);
     }
 
-    return this.prisma.task.create({
+    const created = await this.prisma.task.create({
       data: {
         companyId,
         projectId: project.id,
@@ -107,12 +224,25 @@ export class TasksService {
       include: {
         project: { select: { id: true, code: true, name: true } },
         milestone: { select: { id: true, name: true } },
-        assignedEmployee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+        assignedEmployee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, email: true } },
       },
     });
+
+    const emailWarning = created.assignedEmployeeId
+      ? await this.sendAssignmentEmail(created, assignerName)
+      : undefined;
+
+    return { ...created, ...(emailWarning ? { emailWarning } : {}) };
   }
 
-  async update(companyId: string, id: string, dto: UpdateTaskDto) {
+  async update(
+    companyId: string,
+    id: string,
+    dto: UpdateTaskDto,
+    assignerName = 'Manager',
+    userId?: string,
+    roleName?: string,
+  ) {
     const existing = await this.prisma.task.findFirst({
       where: { id, companyId },
       include: { project: true },
@@ -121,16 +251,16 @@ export class TasksService {
       throw new NotFoundException('Task not found for this company');
     }
 
-    const assigneeChanged =
-      dto.assignedEmployeeId !== undefined &&
-      (dto.assignedEmployeeId || null) !== (existing.assignedEmployeeId || null);
+    const assignedChanged =
+      dto.assignedEmployeeId !== undefined && dto.assignedEmployeeId !== existing.assignedEmployeeId;
 
     await this.validateRelations(
       companyId,
       existing.projectId,
       dto.milestoneId,
-      dto.assignedEmployeeId,
-      assigneeChanged,
+      assignedChanged ? dto.assignedEmployeeId : undefined,
+      userId,
+      roleName,
     );
 
     const dueDate = dto.dueDate ? new Date(dto.dueDate) : undefined;
@@ -138,7 +268,7 @@ export class TasksService {
       this.validateDueDateWithinProject(dueDate, existing.project);
     }
 
-    return this.prisma.task.update({
+    const updated = await this.prisma.task.update({
       where: { id },
       data: {
         ...(dto.milestoneId !== undefined ? { milestoneId: dto.milestoneId || null } : {}),
@@ -152,8 +282,15 @@ export class TasksService {
       include: {
         project: { select: { id: true, code: true, name: true } },
         milestone: { select: { id: true, name: true } },
-        assignedEmployee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+        assignedEmployee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, email: true } },
       },
     });
+
+    const emailWarning =
+      assignedChanged && updated.assignedEmployeeId
+        ? await this.sendAssignmentEmail(updated, assignerName)
+        : undefined;
+
+    return { ...updated, ...(emailWarning ? { emailWarning } : {}) };
   }
 }

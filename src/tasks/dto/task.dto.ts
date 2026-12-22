@@ -80,3 +80,9 @@ export class UpdateTaskDto {
   @IsDateString()
   dueDate?: string;
 }
+
+export class UpdateMyTaskStatusDto {
+  @ApiProperty({ enum: ['To Do', 'In Progress', 'Review', 'Done'] })
+  @IsIn(['To Do', 'In Progress', 'Review', 'Done'])
+  status!: string;
+}
