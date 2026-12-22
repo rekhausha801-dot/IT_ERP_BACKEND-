@@ -75,9 +75,106 @@ model Company {
   milestones     Milestone[]
   tasks          Task[]
   communications Communication[]
+  profile        CompanyProfile?
+  taxSettings     TaxSettings?
+  paymentSettings      PaymentSettings?
+  notificationSettings NotificationSettings?
+  auditLogs            AuditLog[]
 
   @@index([type])
   @@map("companies")
+}
+
+model CompanyProfile {
+  id          String   @id @default(uuid())
+  companyId   String   @unique
+  companyName String
+  legalName   String
+  gstin       String
+  pan         String
+  email       String
+  phone       String
+  website     String?
+  address     String
+  city        String?
+  state       String?
+  pincode     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("company_profiles")
+}
+
+model TaxSettings {
+  id           String   @id @default(uuid())
+  companyId    String   @unique
+  gstRate      Decimal  @default(18) @db.Decimal(5, 2)
+  pfRate       Decimal  @default(12) @db.Decimal(5, 2)
+  esiThreshold Decimal  @default(21000) @db.Decimal(12, 2)
+  ptDefault    Decimal  @default(200) @db.Decimal(12, 2)
+  tdsRate      Decimal  @default(10) @db.Decimal(5, 2)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("tax_settings")
+}
+
+model PaymentSettings {
+  id                     String   @id @default(uuid())
+  companyId              String   @unique
+  bankName               String
+  accountName            String
+  accountNumberEncrypted String
+  ifsc                   String
+  upiId                  String?
+  paymentTermsDays       Int      @default(30)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("payment_settings")
+}
+
+model NotificationSettings {
+  id               String   @id @default(uuid())
+  companyId        String   @unique
+  emailAlerts      Boolean  @default(true)
+  inAppAlerts      Boolean  @default(true)
+  overduePayments  Boolean  @default(true)
+  leaveApprovals   Boolean  @default(true)
+  contractRenewals Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("notification_settings")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  companyId String?
+  userId    String?
+  actorName String
+  action    String
+  module    String
+  recordId  String?
+  details   String
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([module])
+  @@index([action])
+  @@map("audit_logs")
 }
 
 model Role {
@@ -141,17 +238,20 @@ model User {
   lastName         String
   phone            String?
   avatar           String?
-  resetToken       String?
-  resetTokenExpiry DateTime?
-  isActive         Boolean   @default(true)
+  resetToken        String?
+  resetTokenExpiry  DateTime?
+  passwordChangedAt DateTime?
+  isActive          Boolean   @default(true)
   modulePermissions String[] @default([])
   companyId        String
   roleId           String
+  branchId         String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   company  Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   role     Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  branch   Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
   employee Employee?
 
   organizedEvents     Event[]            @relation("EventOrganizer")
@@ -164,9 +264,11 @@ model User {
   passwordSetupTokens PasswordSetupToken[]
   createdFollowUps    FollowUp[]         @relation("FollowUpCreator")
   createdCommunications Communication[]  @relation("CommunicationCreator")
+  auditLogs           AuditLog[]
 
   @@index([companyId])
   @@index([roleId])
+  @@index([branchId])
   @@map("users")
 }
 
@@ -187,8 +289,9 @@ model Branch {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employees Employee[]
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  users       User[]
+  employees   Employee[]
   shifts    Shift[]
   attendances Attendance[]
 

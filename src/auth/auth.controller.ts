@@ -1,6 +1,8 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { extractClientIp } from '../common/utils/client-ip.util';
 import { AuthService } from './auth.service';
 import {
   ChangePasswordDto,
@@ -18,13 +20,13 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('employee/login')
-  employeeLogin(@Body() dto: EmployeeLoginDto) {
-    return this.authService.employeeLogin(dto);
+  employeeLogin(@Body() dto: EmployeeLoginDto, @Req() req: Request) {
+    return this.authService.employeeLogin(dto, extractClientIp(req));
   }
 
   @Post('login')
-  login(@Body() dto: EmployeeLoginDto) {
-    return this.authService.employeeLogin(dto);
+  login(@Body() dto: EmployeeLoginDto, @Req() req: Request) {
+    return this.authService.employeeLogin(dto, extractClientIp(req));
   }
 
   @Post('set-password')

@@ -14,6 +14,8 @@ async function bootstrap(): Promise<void> {
   app.setGlobalPrefix(apiPrefix);
   app.enableCors({
     origin: configService.get<string>('FRONTEND_URL') ?? true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-company-id'],
     credentials: true,
   });
 
