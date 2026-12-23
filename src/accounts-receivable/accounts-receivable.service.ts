@@ -361,6 +361,9 @@ export class AccountsReceivableService {
     if (dto.followUpNotes !== undefined) {
       data.followUpNotes = dto.followUpNotes.trim() || null;
     }
+    if (dto.notes !== undefined) {
+      data.notes = dto.notes.trim() || null;
+    }
 
     const updated = await this.prisma.clientInvoice.update({
       where: { id },
