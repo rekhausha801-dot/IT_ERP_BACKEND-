@@ -70,6 +70,17 @@ export class ClientDashboardService {
       totalValue: 0,
     }));
 
+    const monthlyMap = new Map<string, number>();
+    for (const p of recentProjects) {
+      const dt = p.startDate ? new Date(p.startDate) : new Date();
+      const key = dt.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+      monthlyMap.set(key, (monthlyMap.get(key) ?? 0) + Number(p.projectValue ?? 0));
+    }
+    const monthlyProjectValues = Array.from(monthlyMap.entries()).map(([month, value]) => ({
+      month,
+      value,
+    }));
+
     return {
       totalClients,
       activeClients,
@@ -81,7 +92,7 @@ export class ClientDashboardService {
       collectionPct: 0,
       recentProjects,
       topClients,
-      monthlyProjectValues: [],
+      monthlyProjectValues,
       projectsByStatus,
       pendingBalances: [],
     };

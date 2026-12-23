@@ -9,6 +9,8 @@ import { EmployeesModule } from './employees/employees.module';
 import { EventsModule } from './modules/events/events.module';
 import { SuperAdminModule } from './super-admin/super-admin.module';
 import { AttendanceModule } from './attendance/attendance.module';
+import { PermissionsModule } from './permissions/permissions.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { ShiftsModule } from './shifts/shifts.module';
 import { ClientDashboardModule } from './client-dashboard/client-dashboard.module';
 import { ClientsModule } from './clients/clients.module';
@@ -17,6 +19,11 @@ import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { MilestonesModule } from './milestones/milestones.module';
 import { TasksModule } from './tasks/tasks.module';
 import { ProjectDashboardModule } from './project-dashboard/project-dashboard.module';
+import { ResourceAllocationsModule } from './resource-allocations/resource-allocations.module';
+import { ClientPaymentsModule } from './client-payments/client-payments.module';
+import { ClientInvoicesModule } from './client-invoices/client-invoices.module';
+import { ClientReportsModule } from './client-reports/client-reports.module';
+import { ClientRequirementsModule } from './client-requirements/client-requirements.module';
 import { ProjectsModule } from './projects/projects.module';
 import { CompanyProfileModule } from './company-profile/company-profile.module';
 import { RbacModule } from './rbac/rbac.module';
@@ -41,6 +48,8 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
     EventsModule,
     SuperAdminModule,
     AttendanceModule,
+    PermissionsModule,
+    NotificationsModule,
     ShiftsModule,
     ClientDashboardModule,
     ClientsModule,
@@ -49,6 +58,11 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
     MilestonesModule,
     TasksModule,
     ProjectDashboardModule,
+    ResourceAllocationsModule,
+    ClientPaymentsModule,
+    ClientInvoicesModule,
+    ClientReportsModule,
+    ClientRequirementsModule,
     ProjectsModule,
     CompanyProfileModule,
     RbacModule,
