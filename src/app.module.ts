@@ -25,6 +25,14 @@ import { ClientInvoicesModule } from './client-invoices/client-invoices.module';
 import { ClientReportsModule } from './client-reports/client-reports.module';
 import { ClientRequirementsModule } from './client-requirements/client-requirements.module';
 import { ProjectsModule } from './projects/projects.module';
+import { CompanyProfileModule } from './company-profile/company-profile.module';
+import { RbacModule } from './rbac/rbac.module';
+import { UsersModule } from './users/users.module';
+import { BranchesModule } from './branches/branches.module';
+import { TaxSettingsModule } from './tax-settings/tax-settings.module';
+import { PaymentSettingsModule } from './payment-settings/payment-settings.module';
+import { NotificationSettingsModule } from './notification-settings/notification-settings.module';
+import { AuditLogsModule } from './audit-logs/audit-logs.module';
 
 @Module({
   imports: [
@@ -56,6 +64,14 @@ import { ProjectsModule } from './projects/projects.module';
     ClientReportsModule,
     ClientRequirementsModule,
     ProjectsModule,
+    CompanyProfileModule,
+    RbacModule,
+    UsersModule,
+    BranchesModule,
+    TaxSettingsModule,
+    PaymentSettingsModule,
+    NotificationSettingsModule,
+    AuditLogsModule,
   ],
 })
 export class AppModule { }

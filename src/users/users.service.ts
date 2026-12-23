@@ -1,7 +1,323 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  CreateUserDto,
+  ResetUserPasswordDto,
+  UpdateUserDto,
+} from './dto/user.dto';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogsService: AuditLogsService,
+  ) {}
+
+  private normalizeRole(name: string): string {
+    return name.trim().toUpperCase().replace(/\s+/g, '_');
+  }
+
+  private isSuperAdminRole(role?: { name?: string | null; isSuperAdmin?: boolean | null } | null): boolean {
+    if (!role) return false;
+    return Boolean(role.isSuperAdmin) || this.normalizeRole(role.name || '') === 'SUPER_ADMIN';
+  }
+
+  private splitName(fullName: string): { firstName: string; lastName: string } {
+    const parts = fullName.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) {
+      throw new BadRequestException('Name is required');
+    }
+    const firstName = parts[0];
+    const lastName = parts.slice(1).join(' ');
+    return { firstName, lastName };
+  }
+
+  private mapUser(user: {
+    id: string;
+    loginId: string | null;
+    email: string;
+    firstName: string;
+    lastName: string;
+    isActive: boolean;
+    roleId: string;
+    branchId: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+    role: { id: string; name: string; isSuperAdmin: boolean };
+    branch: { id: string; name: string } | null;
+    employee: { branch: { id: string; name: string } | null } | null;
+  }) {
+    const resolvedBranch = user.branch ?? user.employee?.branch ?? null;
+    const fullName = `${user.firstName} ${user.lastName}`.trim();
+    return {
+      id: user.id,
+      loginId: user.loginId,
+      name: fullName,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      roleId: user.roleId,
+      role: user.role.name,
+      isSuperAdmin: this.isSuperAdminRole(user.role),
+      branchId: resolvedBranch?.id ?? user.branchId ?? null,
+      branch: resolvedBranch?.name ?? '—',
+      status: user.isActive ? 'Active' : 'Suspended',
+      isActive: user.isActive,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+    };
+  }
+
+  private readonly userInclude = {
+    role: { select: { id: true, name: true, isSuperAdmin: true } },
+    branch: { select: { id: true, name: true } },
+    employee: {
+      select: {
+        branch: { select: { id: true, name: true } },
+      },
+    },
+  };
+
+  private async validateRoleAndBranch(
+    companyId: string,
+    actor: AuthenticatedUser,
+    roleId?: string,
+    branchId?: string | null,
+  ) {
+    let targetRole: { id: string; name: string; isSuperAdmin: boolean; isActive: boolean; status: string } | null = null;
+    if (roleId !== undefined) {
+      targetRole = await this.prisma.role.findFirst({
+        where: { id: roleId, companyId },
+        select: { id: true, name: true, isSuperAdmin: true, isActive: true, status: true },
+      });
+      if (!targetRole) {
+        throw new BadRequestException('Selected role does not belong to your company');
+      }
+      if (!targetRole.isActive || targetRole.status !== 'Active') {
+        throw new BadRequestException('Selected role is inactive');
+      }
+      if (this.isSuperAdminRole(targetRole) && this.normalizeRole(actor.roleName) !== 'SUPER_ADMIN') {
+        throw new ForbiddenException('Only SUPER_ADMIN can assign the SUPER_ADMIN role');
+      }
+    }
+
+    if (branchId) {
+      const branch = await this.prisma.branch.findFirst({
+        where: { id: branchId, companyId },
+        select: { id: true },
+      });
+      if (!branch) {
+        throw new BadRequestException('Selected branch does not belong to your company');
+      }
+    }
+
+    return targetRole;
+  }
+
+  private async ensureNotLastSuperAdmin(companyId: string, userId: string) {
+    const otherActiveSuperAdmins = await this.prisma.user.count({
+      where: {
+        companyId,
+        id: { not: userId },
+        isActive: true,
+        role: {
+          isActive: true,
+          status: 'Active',
+          OR: [{ isSuperAdmin: true }, { name: 'SUPER_ADMIN' }],
+        },
+      },
+    });
+    if (otherActiveSuperAdmins === 0) {
+      throw new BadRequestException('Cannot deactivate or demote the last active SUPER_ADMIN');
+    }
+  }
+
+  async findAll(companyId: string) {
+    const users = await this.prisma.user.findMany({
+      where: { companyId },
+      include: this.userInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+    return users.map((u) => this.mapUser(u));
+  }
+
+  async create(companyId: string, actor: AuthenticatedUser, dto: CreateUserDto, ipAddress?: string | null) {
+    await this.validateRoleAndBranch(companyId, actor, dto.roleId, dto.branchId);
+
+    const existingEmail = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      select: { id: true },
+    });
+    if (existingEmail) {
+      throw new ConflictException('A user with this email already exists');
+    }
+
+    const { firstName, lastName } = this.splitName(dto.name);
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    const isActive = (dto.status ?? 'Active') === 'Active';
+
+    const created = await this.prisma.user.create({
+      data: {
+        companyId,
+        roleId: dto.roleId,
+        branchId: dto.branchId || null,
+        email: dto.email,
+        passwordHash,
+        firstName,
+        lastName,
+        isActive,
+      },
+      include: this.userInclude,
+    });
+
+    const mapped = this.mapUser(created);
+    await this.auditLogsService.log({
+      companyId,
+      userId: actor.id,
+      actorName: actor.email,
+      action: 'USER_CREATED',
+      module: 'User Management',
+      recordId: mapped.id,
+      details: `Created user ${mapped.name} (${mapped.email}) with role ${mapped.role}`,
+      ipAddress,
+    });
+    return mapped;
+  }
+
+  async update(companyId: string, actor: AuthenticatedUser, id: string, dto: UpdateUserDto, ipAddress?: string | null, auditAction = 'USER_UPDATED') {
+    const existing = await this.prisma.user.findFirst({
+      where: { id, companyId },
+      include: { role: { select: { id: true, name: true, isSuperAdmin: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException('User not found');
+    }
+
+    if (this.isSuperAdminRole(existing.role) && this.normalizeRole(actor.roleName) !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only SUPER_ADMIN can modify a SUPER_ADMIN user');
+    }
+
+    const nextRole = await this.validateRoleAndBranch(companyId, actor, dto.roleId, dto.branchId);
+
+    if (dto.email && dto.email !== existing.email) {
+      const dup = await this.prisma.user.findUnique({
+        where: { email: dto.email },
+        select: { id: true },
+      });
+      if (dup) {
+        throw new ConflictException('A user with this email already exists');
+      }
+    }
+
+    if (dto.roleId && dto.roleId !== existing.roleId && id === actor.id) {
+      throw new BadRequestException('You cannot change your own role');
+    }
+
+    const nextIsActive =
+      dto.status !== undefined ? dto.status === 'Active' : existing.isActive;
+
+    if (!nextIsActive && id === actor.id) {
+      throw new BadRequestException('You cannot deactivate your own account');
+    }
+
+    const wasSuperAdmin = this.isSuperAdminRole(existing.role);
+    const willBeSuperAdmin = nextRole ? this.isSuperAdminRole(nextRole) : wasSuperAdmin;
+    if (wasSuperAdmin && (!nextIsActive || !willBeSuperAdmin)) {
+      await this.ensureNotLastSuperAdmin(companyId, id);
+    }
+
+    const nameFields = dto.name !== undefined ? this.splitName(dto.name) : {};
+
+    const updated = await this.prisma.user.update({
+      where: { id },
+      data: {
+        ...nameFields,
+        ...(dto.email !== undefined ? { email: dto.email } : {}),
+        ...(dto.roleId !== undefined ? { roleId: dto.roleId } : {}),
+        ...(dto.branchId !== undefined ? { branchId: dto.branchId || null } : {}),
+        ...(dto.status !== undefined ? { isActive: nextIsActive } : {}),
+      },
+      include: this.userInclude,
+    });
+
+    const mapped = this.mapUser(updated);
+    await this.auditLogsService.log({
+      companyId,
+      userId: actor.id,
+      actorName: actor.email,
+      action: auditAction,
+      module: 'User Management',
+      recordId: mapped.id,
+      details: `Updated user ${mapped.name} (${mapped.email}) — role: ${mapped.role}, status: ${mapped.status}`,
+      ipAddress,
+    });
+    return mapped;
+  }
+
+  async updateStatus(
+    companyId: string,
+    actor: AuthenticatedUser,
+    id: string,
+    status: 'Active' | 'Suspended' | 'Inactive',
+    ipAddress?: string | null,
+  ) {
+    return this.update(companyId, actor, id, { status }, ipAddress, 'USER_STATUS_CHANGED');
+  }
+
+  async assignRole(
+    companyId: string,
+    actor: AuthenticatedUser,
+    id: string,
+    roleId: string,
+    ipAddress?: string | null,
+  ) {
+    return this.update(companyId, actor, id, { roleId }, ipAddress, 'USER_ROLE_ASSIGNED');
+  }
+
+  async resetPassword(
+    companyId: string,
+    actor: AuthenticatedUser,
+    id: string,
+    dto: ResetUserPasswordDto,
+    ipAddress?: string | null,
+  ) {
+    const existing = await this.prisma.user.findFirst({
+      where: { id, companyId },
+      include: { role: { select: { name: true, isSuperAdmin: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException('User not found');
+    }
+    if (this.isSuperAdminRole(existing.role) && this.normalizeRole(actor.roleName) !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only SUPER_ADMIN can reset password for a SUPER_ADMIN user');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+    await this.prisma.user.update({
+      where: { id },
+      data: { passwordHash, passwordChangedAt: new Date() },
+    });
+
+    await this.auditLogsService.log({
+      companyId,
+      userId: actor.id,
+      actorName: actor.email,
+      action: 'USER_PASSWORD_RESET',
+      module: 'User Management',
+      recordId: id,
+      details: `Reset password for user ${existing.email}`,
+      ipAddress,
+    });
+
+    return { message: 'Password reset successfully' };
+  }
 }
