@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateClientPaymentDto } from './dto/client-payment.dto';
+import { getNextFinancialYearInvoiceNumber } from '../client-invoices/invoice-number.helper';
 
 @Injectable()
 export class ClientPaymentsService {
@@ -50,6 +51,20 @@ export class ClientPaymentsService {
       Number(dto.amountReceived || 0) + Number(dto.advanceAmount || 0);
     if (totalPaymentNow <= 0) {
       throw new BadRequestException('Payment amount must be greater than zero');
+    }
+
+    const trimmedReference = dto.referenceNumber?.trim() || '';
+    const requiresReferenceMethods = new Set([
+      'UPI',
+      'Bank Transfer',
+      'Cheque',
+    ]);
+    if (requiresReferenceMethods.has(dto.paymentMethod) && !trimmedReference) {
+      throw new BadRequestException(
+        dto.paymentMethod === 'Cheque'
+          ? 'Cheque number is required for Cheque payments'
+          : `Reference / UTR is required for ${dto.paymentMethod} payments`,
+      );
     }
 
     const maxAttempts = 3;
@@ -100,6 +115,7 @@ export class ClientPaymentsService {
             );
           }
 
+          let resolvedInvoiceId = dto.invoiceId ?? null;
           let resolvedInvoiceNumber = dto.invoiceNumber ?? null;
           if (dto.invoiceId) {
             const invoice = await tx.clientInvoice.findFirst({
@@ -140,6 +156,43 @@ export class ClientPaymentsService {
               );
             }
             resolvedInvoiceNumber = invoice.invoiceNumber;
+          } else {
+            const existingProjectInvoice = await tx.clientInvoice.findFirst({
+              where: {
+                companyId,
+                projectId: dto.projectId,
+                status: { not: 'Cancelled' },
+              },
+              orderBy: { createdAt: 'asc' },
+              select: { id: true, invoiceNumber: true },
+            });
+            if (existingProjectInvoice) {
+              resolvedInvoiceId = existingProjectInvoice.id;
+              resolvedInvoiceNumber = existingProjectInvoice.invoiceNumber;
+            } else {
+              const payDate = new Date(dto.paymentDate);
+              const invNumber = await getNextFinancialYearInvoiceNumber(
+                tx,
+                companyId,
+                payDate,
+              );
+              const createdInv = await tx.clientInvoice.create({
+                data: {
+                  invoiceNumber: invNumber,
+                  companyId,
+                  clientId: dto.clientId,
+                  projectId: dto.projectId,
+                  issueDate: payDate,
+                  dueDate: payDate,
+                  subtotal: projectValue,
+                  taxAmount: 0,
+                  totalAmount: projectValue,
+                  status: 'Active',
+                },
+              });
+              resolvedInvoiceId = createdInv.id;
+              resolvedInvoiceNumber = createdInv.invoiceNumber;
+            }
           }
 
           const newPaid = previouslyPaid + totalPaymentNow;
@@ -150,6 +203,9 @@ export class ClientPaymentsService {
             where: { companyId },
           });
           const paymentCode = `PAY-${String(count + 1 + attempt).padStart(4, '0')}`;
+          const finalReferenceNumber =
+            trimmedReference ||
+            (dto.paymentMethod === 'Cash' ? `CASH-${paymentCode}` : null);
 
           const created = await tx.clientPayment.create({
             data: {
@@ -157,13 +213,13 @@ export class ClientPaymentsService {
               companyId,
               clientId: dto.clientId,
               projectId: dto.projectId,
-              invoiceId: dto.invoiceId ?? null,
+              invoiceId: resolvedInvoiceId,
               invoiceNumber: resolvedInvoiceNumber,
               amountReceived: totalPaymentNow,
               advanceAmount: Number(dto.advanceAmount ?? 0),
               paymentDate: new Date(dto.paymentDate),
               paymentMethod: dto.paymentMethod,
-              referenceNumber: dto.referenceNumber ?? null,
+              referenceNumber: finalReferenceNumber,
               status: nextStatus,
               remarks: dto.remarks ?? null,
             },

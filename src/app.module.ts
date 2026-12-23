@@ -24,6 +24,7 @@ import { ResourceAllocationsModule } from './resource-allocations/resource-alloc
 import { ClientPaymentsModule } from './client-payments/client-payments.module';
 import { ClientInvoicesModule } from './client-invoices/client-invoices.module';
 import { ClientReportsModule } from './client-reports/client-reports.module';
+import { AccountsReceivableModule } from './accounts-receivable/accounts-receivable.module';
 import { ClientRequirementsModule } from './client-requirements/client-requirements.module';
 import { ProjectsModule } from './projects/projects.module';
 import { CompanyProfileModule } from './company-profile/company-profile.module';
@@ -64,6 +65,7 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
     ClientPaymentsModule,
     ClientInvoicesModule,
     ClientReportsModule,
+    AccountsReceivableModule,
     ClientRequirementsModule,
     ProjectsModule,
     CompanyProfileModule,

@@ -17,8 +17,9 @@ export class CreateClientInvoiceDto {
   @IsDateString()
   issueDate!: string;
 
+  @IsOptional()
   @IsDateString()
-  dueDate!: string;
+  dueDate?: string;
 
   @IsNumber()
   @Min(0.01)
@@ -32,4 +33,12 @@ export class CreateClientInvoiceDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  collectionOwner?: string;
+
+  @IsOptional()
+  @IsString()
+  followUpNotes?: string;
 }
