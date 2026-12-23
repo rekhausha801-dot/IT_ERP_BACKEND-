@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule } from '@nestjs/config';
 import configuration from './config/configuration';
 import { validationSchema } from './config/validation.schema';
@@ -19,13 +20,27 @@ import { FollowUpsModule } from './follow-ups/follow-ups.module';
 import { MilestonesModule } from './milestones/milestones.module';
 import { TasksModule } from './tasks/tasks.module';
 import { ProjectDashboardModule } from './project-dashboard/project-dashboard.module';
+import { ResourceAllocationsModule } from './resource-allocations/resource-allocations.module';
+import { ClientPaymentsModule } from './client-payments/client-payments.module';
+import { ClientInvoicesModule } from './client-invoices/client-invoices.module';
+import { ClientReportsModule } from './client-reports/client-reports.module';
+import { ClientRequirementsModule } from './client-requirements/client-requirements.module';
 import { ProjectsModule } from './projects/projects.module';
 import { EmployeeSelfServiceModule } from './employee-self-service/employee-self-service.module';
 import { RecruitmentModule } from './recruitment/recruitment.module';
 import { PayrollModule } from './payroll/payroll.module';
+import { CompanyProfileModule } from './company-profile/company-profile.module';
+import { RbacModule } from './rbac/rbac.module';
+import { UsersModule } from './users/users.module';
+import { BranchesModule } from './branches/branches.module';
+import { TaxSettingsModule } from './tax-settings/tax-settings.module';
+import { PaymentSettingsModule } from './payment-settings/payment-settings.module';
+import { NotificationSettingsModule } from './notification-settings/notification-settings.module';
+import { AuditLogsModule } from './audit-logs/audit-logs.module';
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     ConfigModule.forRoot({
       isGlobal: true,
       load: [configuration],
@@ -48,10 +63,23 @@ import { PayrollModule } from './payroll/payroll.module';
     MilestonesModule,
     TasksModule,
     ProjectDashboardModule,
+    ResourceAllocationsModule,
+    ClientPaymentsModule,
+    ClientInvoicesModule,
+    ClientReportsModule,
+    ClientRequirementsModule,
     ProjectsModule,
     EmployeeSelfServiceModule,
     RecruitmentModule,
     PayrollModule,
+    CompanyProfileModule,
+    RbacModule,
+    UsersModule,
+    BranchesModule,
+    TaxSettingsModule,
+    PaymentSettingsModule,
+    NotificationSettingsModule,
+    AuditLogsModule,
   ],
 })
 export class AppModule { }

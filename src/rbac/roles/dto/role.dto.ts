@@ -1,8 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
+  IsIn,
+  IsNotEmpty,
   IsOptional,
   IsString,
   ValidateNested,
@@ -51,18 +53,21 @@ export class ModulePermissionDto {
 
 export class CreateRoleDto {
   @ApiProperty()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
+  @IsNotEmpty()
   name!: string;
 
   @ApiPropertyOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsOptional()
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ enum: ['Active', 'Inactive'], default: 'Active' })
   @IsOptional()
-  @IsString()
-  status?: string;
+  @IsIn(['Active', 'Inactive'])
+  status?: 'Active' | 'Inactive';
 
   @ApiPropertyOptional({ type: [ModulePermissionDto] })
   @IsOptional()
@@ -72,4 +77,29 @@ export class CreateRoleDto {
   permissions?: ModulePermissionDto[];
 }
 
-export class UpdateRoleDto extends CreateRoleDto {}
+export class UpdateRoleDto {
+  @ApiPropertyOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  name?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiPropertyOptional({ enum: ['Active', 'Inactive'] })
+  @IsOptional()
+  @IsIn(['Active', 'Inactive'])
+  status?: 'Active' | 'Inactive';
+
+  @ApiPropertyOptional({ type: [ModulePermissionDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ModulePermissionDto)
+  permissions?: ModulePermissionDto[];
+}

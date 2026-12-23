@@ -62,10 +62,11 @@ export class EnquiriesController {
   @Patch(':id/status')
   updateStatus(
     @CurrentUser('companyId') companyId: string,
+    @CurrentUser('id') userId: string,
     @Param('id') id: string,
     @Body('status') status: EnquiryStatus,
   ) {
-    return this.enquiriesService.updateStatus(companyId, id, status);
+    return this.enquiriesService.updateStatus(companyId, id, status, userId);
   }
 
   @Patch(':id/assign')

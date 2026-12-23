@@ -11,6 +11,8 @@ export interface JwtPayload {
   companyId: string;
   roleId: string;
   roleName: string;
+  iat?: number;
+  tokenIssuedAtMs?: number;
 }
 
 @Injectable()
@@ -38,6 +40,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     if (!user || !user.isActive) {
       throw new UnauthorizedException('User account is inactive or not found');
+    }
+    if (!user.role || !user.role.isActive || user.role.status !== 'Active') {
+      throw new UnauthorizedException('Role is inactive. Please contact Admin.');
+    }
+    const issuedAtMs = payload.tokenIssuedAtMs ?? (payload.iat ? payload.iat * 1000 : 0);
+    if (user.passwordChangedAt && issuedAtMs < user.passwordChangedAt.getTime()) {
+      throw new UnauthorizedException('Session expired due to password change');
     }
 
     return {

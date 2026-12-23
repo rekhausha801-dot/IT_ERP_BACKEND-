@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ChangePasswordDto,
@@ -25,13 +26,14 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly auditLogsService: AuditLogsService,
   ) {}
 
   private normalizeRole(roleName: string): string {
     return roleName.trim().toUpperCase().replace(/\s+/g, '_');
   }
 
-  async employeeLogin(dto: EmployeeLoginDto) {
+  async employeeLogin(dto: EmployeeLoginDto, ipAddress?: string | null) {
     const identifier = (dto.email || dto.loginId || '').trim();
     if (!identifier) {
       throw new UnauthorizedException('Invalid credentials');
@@ -59,21 +61,84 @@ export class AuthService {
     });
 
     if (!user) {
+      await this.auditLogsService.log({
+        companyId: dto.companyId ?? null,
+        userId: null,
+        actorName: identifier,
+        action: 'LOGIN_FAILED',
+        module: 'Auth',
+        details: 'Failed login attempt (unknown account)',
+        ipAddress,
+      });
       throw new UnauthorizedException('Invalid credentials');
     }
     if (!user.isActive) {
+      await this.auditLogsService.log({
+        companyId: user.companyId,
+        userId: user.id,
+        actorName: `${user.firstName} ${user.lastName}`.trim() || user.email,
+        action: 'LOGIN_FAILED',
+        module: 'Auth',
+        recordId: user.id,
+        details: 'Failed login attempt (inactive user)',
+        ipAddress,
+      });
       throw new UnauthorizedException('Account is inactive. Please contact HR/Admin.');
+    }
+    if (!user.role.isActive || user.role.status !== 'Active') {
+      await this.auditLogsService.log({
+        companyId: user.companyId,
+        userId: user.id,
+        actorName: `${user.firstName} ${user.lastName}`.trim() || user.email,
+        action: 'LOGIN_FAILED',
+        module: 'Auth',
+        recordId: user.id,
+        details: 'Failed login attempt (inactive role)',
+        ipAddress,
+      });
+      throw new UnauthorizedException('Role is inactive. Please contact Admin.');
     }
 
     const isPasswordValid = await bcrypt.compare(dto.password, user.passwordHash);
     if (!isPasswordValid) {
+      await this.auditLogsService.log({
+        companyId: user.companyId,
+        userId: user.id,
+        actorName: `${user.firstName} ${user.lastName}`.trim() || user.email,
+        action: 'LOGIN_FAILED',
+        module: 'Auth',
+        recordId: user.id,
+        details: 'Failed login attempt (invalid password)',
+        ipAddress,
+      });
       throw new UnauthorizedException('Invalid credentials');
     }
 
     const actualRole = this.normalizeRole(user.role.name);
     if (dto.selectedRole && this.normalizeRole(dto.selectedRole) !== actualRole) {
+      await this.auditLogsService.log({
+        companyId: user.companyId,
+        userId: user.id,
+        actorName: `${user.firstName} ${user.lastName}`.trim() || user.email,
+        action: 'LOGIN_FAILED',
+        module: 'Auth',
+        recordId: user.id,
+        details: 'Failed login attempt (role mismatch)',
+        ipAddress,
+      });
       throw new UnauthorizedException('Selected role does not match assigned role');
     }
+
+    await this.auditLogsService.log({
+      companyId: user.companyId,
+      userId: user.id,
+      actorName: `${user.firstName} ${user.lastName}`.trim() || user.email,
+      action: 'LOGIN_SUCCESS',
+      module: 'Auth',
+      recordId: user.id,
+      details: `User logged in (${user.email})`,
+      ipAddress,
+    });
 
     const tokens = await this.generateTokens({
       sub: user.id,
@@ -118,8 +183,14 @@ export class AuthService {
         include: { role: true },
       });
 
-      if (!user || !user.isActive) {
+      if (!user || !user.isActive || !user.role?.isActive || user.role?.status !== 'Active') {
         throw new UnauthorizedException('Invalid refresh token');
+      }
+      const issuedAtMs =
+        (payload as JwtPayload).tokenIssuedAtMs ??
+        ((payload as { iat?: number }).iat ?? 0) * 1000;
+      if (user.passwordChangedAt && issuedAtMs < user.passwordChangedAt.getTime()) {
+        throw new UnauthorizedException('Session expired due to password change');
       }
 
       return this.generateTokens({
@@ -189,7 +260,7 @@ export class AuthService {
     const passwordHash = await bcrypt.hash(dto.newPassword, 10);
     await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash },
+      data: { passwordHash, passwordChangedAt: new Date() },
     });
 
     return { message: 'Password updated successfully' };
@@ -237,6 +308,7 @@ export class AuthService {
       where: { id: user.id },
       data: {
         passwordHash,
+        passwordChangedAt: new Date(),
         resetToken: null,
         resetTokenExpiry: null,
       },
@@ -260,7 +332,7 @@ export class AuthService {
     await this.prisma.$transaction([
       this.prisma.user.update({
         where: { id: record.userId },
-        data: { passwordHash, isActive: true },
+        data: { passwordHash, passwordChangedAt: new Date(), isActive: true },
       }),
       this.prisma.passwordSetupToken.update({
         where: { id: record.id },
@@ -272,8 +344,12 @@ export class AuthService {
   }
 
   private async generateTokens(payload: JwtPayload) {
-    const accessToken = await this.jwtService.signAsync(payload);
-    const refreshToken = await this.jwtService.signAsync(payload, {
+    const tokenPayload: JwtPayload = {
+      ...payload,
+      tokenIssuedAtMs: Date.now(),
+    };
+    const accessToken = await this.jwtService.signAsync(tokenPayload);
+    const refreshToken = await this.jwtService.signAsync(tokenPayload, {
       expiresIn: '7d',
     });
 

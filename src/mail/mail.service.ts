@@ -36,6 +36,22 @@ export class MailService {
     }
   }
 
+  async sendMail(opts: { to: string; subject: string; html: string }) {
+    if (!this.transporter) {
+      throw new Error('SMTP transporter not configured');
+    }
+    const from =
+      this.configService.get<string>('MAIL_FROM') ||
+      this.configService.get<string>('SMTP_FROM') ||
+      this.configService.get<string>('SMTP_USER');
+    return this.transporter.sendMail({
+      from,
+      to: opts.to,
+      subject: opts.subject,
+      html: opts.html,
+    });
+  }
+
   async sendEmployeeWelcomeEmail(
     payload: WelcomeEmailPayload,
   ): Promise<{ sent: boolean; error?: string }> {

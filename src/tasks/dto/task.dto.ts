@@ -41,6 +41,25 @@ export class CreateTaskDto {
   @IsOptional()
   @IsDateString()
   dueDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsString()
+  module?: string;
+
+  @IsOptional()
+  @IsString()
+  taskType?: string;
+
+  @IsOptional()
+  estimatedHours?: number;
+
+  @IsOptional()
+  @IsString()
+  remarks?: string;
 }
 
 export class UpdateTaskDto {
@@ -79,4 +98,29 @@ export class UpdateTaskDto {
   @IsOptional()
   @IsDateString()
   dueDate?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsString()
+  module?: string;
+
+  @IsOptional()
+  @IsString()
+  taskType?: string;
+
+  @IsOptional()
+  estimatedHours?: number;
+
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+}
+
+export class UpdateMyTaskStatusDto {
+  @ApiProperty({ enum: ['To Do', 'In Progress', 'Review', 'Done'] })
+  @IsIn(['To Do', 'In Progress', 'Review', 'Done'])
+  status!: string;
 }
