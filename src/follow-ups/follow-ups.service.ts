@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { FollowUpStatus, FollowUpType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { convertEnquiryInTx } from '../enquiries/enquiry-conversion.helper';
 import {
   CreateCommunicationDto,
   CreateFollowUpDto,
@@ -86,7 +87,7 @@ export class FollowUpsService {
         take: limit,
         include: {
           client: { select: { id: true, code: true, name: true, email: true, phone: true } },
-          enquiry: { select: { id: true, code: true, subject: true } },
+          enquiry: { select: { id: true, code: true, subject: true, status: true } },
           project: { select: { id: true, code: true, name: true } },
           assignedEmployee: {
             select: { id: true, employeeCode: true, firstName: true, lastName: true },
@@ -257,30 +258,88 @@ export class FollowUpsService {
 
   async update(companyId: string, id: string, dto: UpdateFollowUpDto) {
     const existing = await this.findOne(companyId, id);
+    let nextClientId = existing.clientId;
+    if (dto.enquiryId && dto.enquiryId !== existing.enquiryId) {
+      const enquiry = await this.prisma.enquiry.findFirst({
+        where: { id: dto.enquiryId, companyId },
+        select: { id: true, clientId: true },
+      });
+      if (!enquiry) {
+        throw new BadRequestException('Enquiry not found in this company');
+      }
+      if (!enquiry.clientId) {
+        throw new BadRequestException('Selected enquiry has no linked client');
+      }
+      nextClientId = enquiry.clientId;
+    }
+
     await this.validateRelations(
       companyId,
-      existing.clientId,
+      nextClientId,
       dto.enquiryId,
       dto.projectId,
       dto.assignedEmployeeId,
     );
 
-    return this.prisma.followUp.update({
-      where: { id },
-      data: {
-        ...(dto.enquiryId !== undefined ? { enquiryId: dto.enquiryId } : {}),
-        ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
-        ...(dto.assignedEmployeeId !== undefined
-          ? { assignedEmployeeId: dto.assignedEmployeeId }
-          : {}),
-        ...(dto.followUpDate !== undefined
-          ? { followUpDate: new Date(dto.followUpDate) }
-          : {}),
-        ...(dto.followUpType !== undefined ? { followUpType: dto.followUpType } : {}),
-        ...(dto.subject !== undefined ? { subject: dto.subject.trim() } : {}),
-        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-        ...(dto.status !== undefined ? { status: dto.status } : {}),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const nextFollowUpStatus =
+        dto.enquiryStatus === 'Converted'
+          ? 'COMPLETED'
+          : dto.enquiryStatus === 'Lost'
+            ? 'CANCELLED'
+            : dto.status;
+
+      const updated = await tx.followUp.update({
+        where: { id },
+        data: {
+          ...(dto.enquiryId !== undefined ? { enquiryId: dto.enquiryId, clientId: nextClientId } : {}),
+          ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
+          ...(dto.assignedEmployeeId !== undefined
+            ? { assignedEmployeeId: dto.assignedEmployeeId }
+            : {}),
+          ...(dto.followUpDate !== undefined
+            ? { followUpDate: new Date(dto.followUpDate) }
+            : {}),
+          ...(dto.followUpType !== undefined ? { followUpType: dto.followUpType } : {}),
+          ...(dto.subject !== undefined ? { subject: dto.subject.trim() } : {}),
+          ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
+          ...(nextFollowUpStatus !== undefined ? { status: nextFollowUpStatus } : {}),
+          ...(dto.outcome !== undefined ? { outcome: dto.outcome } : {}),
+        },
+      });
+
+      const targetEnquiryId = dto.enquiryId ?? existing.enquiryId;
+      if (targetEnquiryId && dto.enquiryStatus) {
+        const statusMap: Record<string, 'NEW' | 'IN_PROGRESS' | 'FOLLOW_UP' | 'CONVERTED' | 'LOST'> = {
+          New: 'NEW',
+          'In Progress': 'IN_PROGRESS',
+          'Follow-up': 'FOLLOW_UP',
+          Converted: 'CONVERTED',
+          Lost: 'LOST',
+        };
+        const targetEnqStatus = statusMap[dto.enquiryStatus];
+        if (targetEnqStatus) {
+          const currentEnq = await tx.enquiry.findFirst({
+            where: { id: targetEnquiryId, companyId },
+            select: { id: true, status: true },
+          });
+          if (currentEnq?.status === 'CONVERTED' && targetEnqStatus !== 'CONVERTED') {
+            throw new BadRequestException(
+              'Cannot change status of an already converted enquiry',
+            );
+          }
+          if (targetEnqStatus === 'CONVERTED') {
+            await convertEnquiryInTx(tx, companyId, targetEnquiryId);
+          } else {
+            await tx.enquiry.updateMany({
+              where: { id: targetEnquiryId, companyId },
+              data: { status: targetEnqStatus },
+            });
+          }
+        }
+      }
+
+      return updated;
     });
   }
 

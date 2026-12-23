@@ -1101,6 +1101,7 @@ model AttendanceCorrection {
 enum EnquiryStatus {
   NEW
   IN_PROGRESS
+  FOLLOW_UP
   CONVERTED
   LOST
 }

@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { EnquiryStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { convertEnquiryInTx } from './enquiry-conversion.helper';
 import {
   CreateEnquiryDto,
   EnquiryQueryDto,
@@ -37,8 +38,8 @@ export class EnquiriesService {
 
 
 
-  
-  constructor(private readonly prisma: PrismaService) {}
+
+  constructor(private readonly prisma: PrismaService) { }
 
   async findAll(companyId: string, query: EnquiryQueryDto) {
     const page = query.page ?? 1;
@@ -50,13 +51,13 @@ export class EnquiriesService {
       ...(query.status ? { status: query.status } : {}),
       ...(query.search
         ? {
-            OR: [
-              { prospectName: { contains: query.search, mode: 'insensitive' } },
-              { subject: { contains: query.search, mode: 'insensitive' } },
-              { code: { contains: query.search, mode: 'insensitive' } },
-              { email: { contains: query.search, mode: 'insensitive' } },
-            ],
-          }
+          OR: [
+            { prospectName: { contains: query.search, mode: 'insensitive' } },
+            { subject: { contains: query.search, mode: 'insensitive' } },
+            { code: { contains: query.search, mode: 'insensitive' } },
+            { email: { contains: query.search, mode: 'insensitive' } },
+          ],
+        }
         : {}),
     };
 
@@ -85,7 +86,10 @@ export class EnquiriesService {
 
   async findOne(companyId: string, id: string) {
     const enquiry = await this.prisma.enquiry.findFirst({
-      where: { id, companyId },
+      where: {
+        companyId,
+        OR: [{ id }, { code: id }],
+      },
       include: {
         client: { select: { id: true, code: true, name: true } },
         assignedEmployee: {
@@ -175,7 +179,7 @@ export class EnquiriesService {
   }
 
   async update(companyId: string, id: string, dto: UpdateEnquiryDto) {
-    await this.findOne(companyId, id);
+    const existing = await this.findOne(companyId, id);
 
     if (dto.clientId) {
       const client = await this.prisma.client.findFirst({
@@ -194,7 +198,7 @@ export class EnquiriesService {
     }
 
     return this.prisma.enquiry.update({
-      where: { id },
+      where: { id: existing.id },
       data: {
         ...(dto.clientId !== undefined ? { clientId: dto.clientId } : {}),
         ...(dto.prospectName !== undefined ? { prospectName: dto.prospectName.trim() } : {}),
@@ -208,12 +212,12 @@ export class EnquiriesService {
           : {}),
         ...(dto.followUpDate !== undefined
           ? {
-              followUpDate: (() => {
-                if (!dto.followUpDate) return null;
-                const d = new Date(dto.followUpDate);
-                return Number.isNaN(d.getTime()) ? null : d;
-              })(),
-            }
+            followUpDate: (() => {
+              if (!dto.followUpDate) return null;
+              const d = new Date(dto.followUpDate);
+              return Number.isNaN(d.getTime()) ? null : d;
+            })(),
+          }
           : {}),
         ...(dto.status !== undefined ? { status: dto.status } : {}),
       },
@@ -227,40 +231,56 @@ export class EnquiriesService {
     });
   }
 
-  async updateStatus(companyId: string, id: string, status: EnquiryStatus) {
+  async updateStatus(companyId: string, id: string, status: EnquiryStatus, userId?: string) {
     const existing = await this.findOne(companyId, id);
-    if (status === EnquiryStatus.CONVERTED && !existing.convertedProjectId && existing.clientId) {
+    if (status === EnquiryStatus.FOLLOW_UP && existing.status !== EnquiryStatus.FOLLOW_UP) {
+      const clientId = existing.clientId;
+      if (!clientId) {
+        throw new BadRequestException(
+          'Please link a client to this enquiry before setting status to Follow-up',
+        );
+      }
       return this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${companyId}))`;
-        const lastProject = await tx.project.findFirst({
-          where: { companyId, code: { startsWith: 'PRJ-' } },
-          orderBy: { code: 'desc' },
-          select: { code: true },
+        const updated = await tx.enquiry.update({
+          where: { id: existing.id },
+          data: { status },
         });
-        const lastNum = lastProject?.code
-          ? Number.parseInt(lastProject.code.replace('PRJ-', ''), 10) || 0
-          : 0;
-        const nextCode = `PRJ-${String(lastNum + 1).padStart(4, '0')}`;
-        const createdProject = await tx.project.create({
-          data: {
-            companyId,
-            code: nextCode,
-            name: existing.subject,
-            clientId: existing.clientId!,
-            description: existing.requirements,
-            status: 'Active',
-            priority: 'Medium',
-            paymentStatus: 'Pending',
-          },
-        });
-        return tx.enquiry.update({
-          where: { id },
-          data: { status: EnquiryStatus.CONVERTED, convertedProjectId: createdProject.id },
-        });
+        if (userId) {
+          const existingPending = await tx.followUp.findFirst({
+            where: {
+              companyId,
+              enquiryId: existing.id,
+              status: 'PENDING',
+            },
+            select: { id: true },
+          });
+          if (!existingPending) {
+            await tx.followUp.create({
+              data: {
+                companyId,
+                clientId,
+                enquiryId: existing.id,
+                followUpDate: existing.followUpDate ?? new Date(),
+                followUpType: 'CALL',
+                subject: existing.subject,
+                notes: existing.requirements ?? '',
+                status: 'PENDING',
+                createdBy: userId,
+              },
+            });
+          }
+        }
+        return updated;
+      });
+    }
+    if (status === EnquiryStatus.CONVERTED) {
+      return this.prisma.$transaction(async (tx) => {
+        await convertEnquiryInTx(tx, companyId, existing.id);
+        return tx.enquiry.findFirst({ where: { id: existing.id, companyId } });
       });
     }
     return this.prisma.enquiry.update({
-      where: { id },
+      where: { id: existing.id },
       data: { status },
     });
   }
