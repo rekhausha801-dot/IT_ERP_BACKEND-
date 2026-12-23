@@ -80,6 +80,16 @@ export class CreateEmployeeDto {
   @IsString()
   teamAssignment?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  teamId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  jobRole?: string;
+
   @ApiPropertyOptional() @IsOptional() @IsString() dob?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() gender?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() personalEmail?: string;

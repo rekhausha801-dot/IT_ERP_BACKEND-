@@ -56,15 +56,15 @@ model Company {
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
 
-  users        User[]
-  branches     Branch[]
-  departments  Department[]
-  designations Designation[]
-  employees    Employee[]
-  attendances  Attendance[]
-  leaves       LeaveRequest[]
-  roles        Role[]
-  clients      Client[]
+  users          User[]
+  branches       Branch[]
+  departments    Department[]
+  designations   Designation[]
+  employees      Employee[]
+  attendances    Attendance[]
+  leaves         LeaveRequest[]
+  roles          Role[]
+  clients        Client[]
   projects       Project[]
   projectMembers ProjectMember[]
   events         Event[]
@@ -77,7 +77,7 @@ model Company {
   communications Communication[]
 
   @@index([type])
-  @@map("companies")
+  teams                 Team[]
 }
 
 model Role {
@@ -258,6 +258,10 @@ model Employee {
   workLocation          String?
   employmentType        EmploymentType @default(FULL_TIME)
   teamAssignment        String?
+  teamId                String?
+  jobRole               String?
+  team                  Team?          @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  ledTeam               Team?          @relation("TeamLeader")
   reportingManagerId    String?
   basicSalary           Decimal?       @db.Decimal(12, 2)
   workMode              String?
@@ -300,12 +304,14 @@ model Employee {
   emergencyContact      EmployeeEmergencyContact?
   employeeShifts        EmployeeShift[]
   attendanceCorrections AttendanceCorrection[]
-  managedClients  Client[]               @relation("ClientRelationshipManager")
-  assignedEnquiries Enquiry[]            @relation("EnquiryAssignee")
-  assignedFollowUps FollowUp[]           @relation("FollowUpAssignee")
-  assignedTasks     Task[]               @relation("TaskAssignee")
-  ledProjects       Project[]            @relation("ProjectTeamLeader")
-  projectMemberships ProjectMember[]
+  managedClients        Client[]                  @relation("ClientRelationshipManager")
+  assignedEnquiries     Enquiry[]                 @relation("EnquiryAssignee")
+  assignedFollowUps     FollowUp[]                @relation("FollowUpAssignee")
+  assignedTasks         Task[]                    @relation("TaskAssignee")
+  ledProjects           Project[]                 @relation("ProjectTeamLeader")
+  projectMemberships    ProjectMember[]
+  permissionRequests    PermissionRequest[]
+  missingPunchRequests  MissingPunchRequest[]
 
   @@unique([companyId, employeeCode])
   @@unique([companyId, email])
@@ -349,18 +355,24 @@ model Attendance {
 }
 
 model LeaveRequest {
-  id         String      @id @default(uuid())
-  companyId  String
-  employeeId String
-  leaveType  String
-  startDate  DateTime    @db.Date
-  endDate    DateTime    @db.Date
-  days       Float
-  reason     String?
-  status     LeaveStatus @default(PENDING)
-  approvedBy String?
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  id               String      @id @default(uuid())
+  companyId        String
+  employeeId       String
+  leaveType        String
+  durationType     String      @default("Full Day")
+  startDate        DateTime    @db.Date
+  endDate          DateTime    @db.Date
+  days             Float
+  reason           String?
+  documentName     String?
+  documentPath     String?
+  emergencyContact String?
+  status           LeaveStatus @default(PENDING)
+  approvedBy       String?
+  rejectReason     String?
+  reviewedAt       DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
 
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
@@ -368,6 +380,112 @@ model LeaveRequest {
   @@index([companyId])
   @@index([employeeId])
   @@map("leave_requests")
+}
+
+model LeaveQuota {
+  id           String   @id @default(uuid())
+  companyId    String
+  employeeId   String
+  year         Int
+  leaveType    String
+  assignedDays Float
+  updatedBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([employeeId, year, leaveType])
+  @@index([companyId, year])
+  @@map("leave_quotas")
+}
+
+model CompanyHoliday {
+  id          String    @id @default(uuid())
+  companyId   String
+  name        String
+  date        DateTime  @db.Date
+  endDate     DateTime? @db.Date
+  description String?
+  status      String    @default("DRAFT")
+  createdBy   String?
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([companyId, date])
+  @@index([companyId, status])
+  @@map("company_holidays")
+}
+
+model Candidate {
+  id          String   @id @default(uuid())
+  companyId   String
+  name        String
+  position    String
+  department  String
+  experience  Float    @default(0)
+  expectedCtc Float    @default(0)
+  phone       String
+  email       String
+  stage       String   @default("Applied")
+  rating      Int?
+  employeeId  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, email, position])
+  @@index([companyId, stage])
+  @@map("candidates")
+}
+
+model PayrollRecord {
+  id              String    @id @default(uuid())
+  companyId       String
+  employeeId      String
+  month           String
+  basicSalary     Float     @default(0)
+  hra             Float     @default(0)
+  allowances      Float     @default(0)
+  overtimePay     Float     @default(0)
+  bonus           Float     @default(0)
+  grossSalary     Float     @default(0)
+  pfDeduction     Float     @default(0)
+  esiDeduction    Float     @default(0)
+  tdsDeduction    Float     @default(0)
+  lopDeduction    Float     @default(0)
+  otherDeductions Float     @default(0)
+  totalDeductions Float     @default(0)
+  netPayable      Float     @default(0)
+  workingDays     Float     @default(26)
+  paidDays        Float     @default(26)
+  lopDays         Float     @default(0)
+  reason          String?
+  status          String    @default("Pending Approval")
+  approvedBy      String?
+  approvedAt      DateTime?
+  disbursedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([companyId, employeeId, month])
+  @@index([companyId, month])
+  @@map("payroll_records")
+}
+
+model Team {
+  id           String     @id @default(uuid())
+  companyId    String
+  name         String
+  teamLeaderId String?    @unique
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  teamLeader Employee?  @relation("TeamLeader", fields: [teamLeaderId], references: [id], onDelete: SetNull)
+  members    Employee[] @relation("TeamMembers")
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("teams")
 }
 
 model AdvanceRequest {
@@ -532,19 +650,19 @@ model Client {
 }
 
 model Project {
-  id          String    @id @default(uuid())
-  companyId   String
-  clientId     String?
-  managerId    String?
-  teamLeaderId String?
-  assignedTeam String?
-  code         String?
-  name          String
-  projectType   String?
-  category      String?
-  description   String?
-  status        String    @default("Active")
-  priority      String?   @default("Medium")
+  id             String    @id @default(uuid())
+  companyId      String
+  clientId       String?
+  managerId      String?
+  teamLeaderId   String?
+  assignedTeam   String?
+  code           String?
+  name           String
+  projectType    String?
+  category       String?
+  description    String?
+  status         String    @default("Active")
+  priority       String?   @default("Medium")
   projectValue   Decimal?  @db.Decimal(12, 2)
   advanceAmount  Decimal?  @db.Decimal(12, 2)
   paymentStatus  String?   @default("Pending")
@@ -555,19 +673,19 @@ model Project {
   techStack      String[]  @default([])
   requiredSkills String[]  @default([])
   deliverables   String[]  @default([])
-  startDate     DateTime? @db.Date
-  deadline    DateTime? @db.Date
-  isActive    Boolean   @default(true)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  startDate      DateTime? @db.Date
+  deadline       DateTime? @db.Date
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  client  Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  client         Client?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
   manager        User?           @relation("ProjectManager", fields: [managerId], references: [id], onDelete: SetNull)
   teamLeader     Employee?       @relation("ProjectTeamLeader", fields: [teamLeaderId], references: [id], onDelete: SetNull)
   projectMembers ProjectMember[]
   events         Event[]
-  sourceEnquiry Enquiry? @relation("EnquiryConvertedProject")
+  sourceEnquiry  Enquiry?        @relation("EnquiryConvertedProject")
   followUps      FollowUp[]
   milestones     Milestone[]
   tasks          Task[]
@@ -1038,4 +1156,64 @@ model Task {
   @@index([milestoneId])
   @@index([assignedEmployeeId])
   @@map("tasks")
+}
+
+model PermissionRequest {
+  id              String    @id @default(uuid())
+  companyId       String
+  employeeId      String
+  date            DateTime  @db.Date
+  fromTime        String
+  toTime          String
+  durationMinutes Int
+  reason          String
+  status          String    @default("PENDING")
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  approveNote     String?
+  rejectReason    String?
+  createdAt       DateTime  @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, employeeId, date])
+  @@map("permission_requests")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  companyId String
+  userId    String
+  title     String
+  message   String
+  type      String   @default("info")
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([companyId, userId, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model MissingPunchRequest {
+  id                String    @id @default(uuid())
+  companyId         String
+  employeeId        String
+  attendanceId      String    @unique
+  date              DateTime  @db.Date
+  reasonCategory    String?
+  explanation       String?
+  attachmentUrl     String?
+  attachmentName    String?
+  status            String    @default("AWAITING_REASON")
+  correctedPunchOut String?
+  hrRemarks         String?
+  reviewedBy        String?
+  reviewedAt        DateTime?
+  notifiedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, date])
+  @@map("missing_punch_requests")
 }

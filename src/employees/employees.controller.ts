@@ -83,6 +83,21 @@ export class EmployeesController {
     return APP_MODULES;
   }
 
+  @Get('roles')
+  getJobRoles() {
+    return this.employeesService.getJobRoles();
+  }
+
+  @Get('teams')
+  getTeams(@CurrentUser('companyId') companyId: string) {
+    return this.employeesService.getTeams(companyId);
+  }
+
+  @Get('team-leaders')
+  getTeamLeaders(@CurrentUser('companyId') companyId: string) {
+    return this.employeesService.getTeamLeaders(companyId);
+  }
+
   @Get()
   @Header('Cache-Control', 'no-store')
   findAll(

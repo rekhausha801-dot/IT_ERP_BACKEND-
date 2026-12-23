@@ -20,6 +20,9 @@ import { MilestonesModule } from './milestones/milestones.module';
 import { TasksModule } from './tasks/tasks.module';
 import { ProjectDashboardModule } from './project-dashboard/project-dashboard.module';
 import { ProjectsModule } from './projects/projects.module';
+import { EmployeeSelfServiceModule } from './employee-self-service/employee-self-service.module';
+import { RecruitmentModule } from './recruitment/recruitment.module';
+import { PayrollModule } from './payroll/payroll.module';
 
 @Module({
   imports: [
@@ -46,6 +49,9 @@ import { ProjectsModule } from './projects/projects.module';
     TasksModule,
     ProjectDashboardModule,
     ProjectsModule,
+    EmployeeSelfServiceModule,
+    RecruitmentModule,
+    PayrollModule,
   ],
 })
 export class AppModule { }
