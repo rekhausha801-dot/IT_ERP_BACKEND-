@@ -107,6 +107,11 @@ export class UpdateFollowUpDto {
   @IsOptional()
   @IsEnum(FollowUpStatus)
   status?: FollowUpStatus;
+
+  @ApiPropertyOptional({ example: 'Approved' })
+  @IsOptional()
+  @IsString()
+  outcome?: string;
 }
 
 export class FollowUpQueryDto {
@@ -141,6 +146,11 @@ export class FollowUpQueryDto {
   @IsOptional()
   @IsEnum(FollowUpStatus)
   status?: FollowUpStatus;
+
+  @ApiPropertyOptional({ example: 'Approved' })
+  @IsOptional()
+  @IsString()
+  outcome?: string;
 }
 
 export class CreateCommunicationDto {
