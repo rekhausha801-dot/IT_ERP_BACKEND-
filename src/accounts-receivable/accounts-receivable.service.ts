@@ -15,6 +15,8 @@ export type ReceivableStatus =
   | 'Partially Paid'
   | 'Unpaid';
 export type AgeingBucket =
+  | 'Paid'
+  | 'No due date'
   | 'Not due'
   | '0-30'
   | '31-60'
@@ -34,7 +36,7 @@ export interface ReceivableItem {
   invoiceAmount: number;
   paidAmount: number;
   receivableAmount: number;
-  daysOverdue: number;
+  daysOverdue: number | '-';
   ageingBucket: AgeingBucket;
   status: ReceivableStatus;
   collectionOwner: string;
@@ -56,6 +58,77 @@ function toUtcMidnightMs(dateStr: string): number {
   return Date.UTC(y, (m || 1) - 1, d || 1);
 }
 
+function parseDateOnly(
+  input: Date | string | null | undefined,
+): string | null {
+  if (!input) return null;
+
+  if (input instanceof Date) {
+    if (Number.isNaN(input.getTime())) return null;
+    return input.toISOString().slice(0, 10);
+  }
+
+  if (typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  let ymd: string | null = null;
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+    ymd = trimmed.slice(0, 10);
+  } else if (/^\d{2}-\d{2}-\d{4}$/.test(trimmed)) {
+    const [dd, mm, yyyy] = trimmed.split('-');
+    ymd = `${yyyy}-${mm}-${dd}`;
+  }
+
+  if (ymd) {
+    const parsed = new Date(`${ymd}T00:00:00.000Z`);
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== ymd
+    ) {
+      return null;
+    }
+    return ymd;
+  }
+
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString().slice(0, 10);
+}
+
+export function calculateAgeing(
+  dueDateInput: Date | string | null | undefined,
+  receivableAmount: number,
+  todayStr: string = getTodayDateString(),
+): { daysOverdue: number | '-'; ageingBucket: AgeingBucket } {
+  if (receivableAmount <= 0) {
+    return { daysOverdue: 0, ageingBucket: 'Paid' };
+  }
+
+  const dueDateStr = parseDateOnly(dueDateInput);
+  if (!dueDateStr) {
+    return { daysOverdue: '-', ageingBucket: 'No due date' };
+  }
+
+  const todayMs = toUtcMidnightMs(todayStr);
+  const dueMs = toUtcMidnightMs(dueDateStr);
+  const rawDiffDays = Math.floor((todayMs - dueMs) / 86_400_000);
+  const daysOverdue = rawDiffDays > 0 ? rawDiffDays : 0;
+
+  let ageingBucket: AgeingBucket = 'Not due';
+  if (daysOverdue > 90) {
+    ageingBucket = 'Above 90 Days';
+  } else if (daysOverdue >= 61) {
+    ageingBucket = '61-90';
+  } else if (daysOverdue >= 31) {
+    ageingBucket = '31-60';
+  } else if (daysOverdue >= 1) {
+    ageingBucket = '0-30';
+  }
+
+  return { daysOverdue, ageingBucket };
+}
+
 @Injectable()
 export class AccountsReceivableService {
   constructor(private readonly prisma: PrismaService) {}
@@ -70,29 +143,19 @@ export class AccountsReceivableService {
       Number((invoiceAmount - paidAmount).toFixed(2)),
     );
 
-    const issueDate = row.issueDate.toISOString().slice(0, 10);
-    const dueDate = row.dueDate.toISOString().slice(0, 10);
+    const issueDate = parseDateOnly(row.issueDate) ?? '';
+    const dueDate = parseDateOnly(row.dueDate) ?? '';
 
-    const todayMs = toUtcMidnightMs(todayStr);
-    const dueMs = toUtcMidnightMs(dueDate);
-    const rawDiffDays = Math.floor((todayMs - dueMs) / 86_400_000);
-    const daysOverdue = receivableAmount > 0 && rawDiffDays > 0 ? rawDiffDays : 0;
-
-    let ageingBucket: AgeingBucket = 'Not due';
-    if (daysOverdue > 90) {
-      ageingBucket = 'Above 90 Days';
-    } else if (daysOverdue >= 61) {
-      ageingBucket = '61-90';
-    } else if (daysOverdue >= 31) {
-      ageingBucket = '31-60';
-    } else if (daysOverdue >= 1) {
-      ageingBucket = '0-30';
-    }
+    const { daysOverdue, ageingBucket } = calculateAgeing(
+      row.dueDate,
+      receivableAmount,
+      todayStr,
+    );
 
     let status: ReceivableStatus = 'Unpaid';
     if (receivableAmount <= 0) {
       status = 'Paid';
-    } else if (daysOverdue > 0) {
+    } else if (typeof daysOverdue === 'number' && daysOverdue > 0) {
       status = 'Overdue';
     } else if (paidAmount > 0) {
       status = 'Partially Paid';
@@ -150,6 +213,9 @@ export class AccountsReceivableService {
 
     return mapped.filter((item) => {
       if (statusFilter && statusFilter !== 'all' && item.status !== statusFilter) {
+        return false;
+      }
+      if ((fromDate || toDate) && !item.dueDate) {
         return false;
       }
       if (fromDate && item.dueDate < fromDate) {
