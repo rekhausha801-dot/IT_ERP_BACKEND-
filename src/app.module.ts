@@ -35,6 +35,8 @@ import { TaxSettingsModule } from './tax-settings/tax-settings.module';
 import { PaymentSettingsModule } from './payment-settings/payment-settings.module';
 import { NotificationSettingsModule } from './notification-settings/notification-settings.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
+import { ExpenseClaimsModule } from './expense-claims/expense-claims.module';
+import { FinancialReportsModule } from './financial-reports/financial-reports.module';
 
 @Module({
   imports: [
@@ -76,6 +78,8 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
     PaymentSettingsModule,
     NotificationSettingsModule,
     AuditLogsModule,
+    ExpenseClaimsModule,
+    FinancialReportsModule,
   ],
 })
 export class AppModule { }

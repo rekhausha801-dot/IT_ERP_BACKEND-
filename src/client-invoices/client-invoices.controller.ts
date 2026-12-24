@@ -46,6 +46,16 @@ export class ClientInvoicesController {
     return this.clientInvoicesService.findAll(user.companyId);
   }
 
+  @Get('defaults')
+  getDefaults(@CurrentUser() user: any) {
+    if (!VIEW_ROLES.has(getNormalizedRole(user))) {
+      throw new ForbiddenException(
+        'You do not have permission to view client invoices',
+      );
+    }
+    return this.clientInvoicesService.getDefaults(user.companyId);
+  }
+
   @Post()
   create(@CurrentUser() user: any, @Body() dto: CreateClientInvoiceDto) {
     if (!WRITE_ROLES.has(getNormalizedRole(user))) {
