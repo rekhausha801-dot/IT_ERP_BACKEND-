@@ -122,7 +122,7 @@ export class FinancialReportsService {
         : {};
     const txType = query.txType ?? 'ALL';
 
-    const [clients, projects, allInvoices, periodPayments, periodExpenses] =
+    const [clients, projects, allInvoices, periodPayments, periodExpenses, candidatePayslips, hardwareAssets, softwareLicenses] =
       await Promise.all([
         this.prisma.client.findMany({
           where: { companyId },
@@ -159,7 +159,15 @@ export class FinancialReportsService {
             ...projectFilter,
             paymentDate: { gte: startDate, lte: endDate },
           },
-          select: { id: true, amountReceived: true, paymentDate: true },
+          select: {
+            id: true,
+            paymentCode: true,
+            amountReceived: true,
+            paymentDate: true,
+            paymentMethod: true,
+            client: { select: { name: true } },
+            project: { select: { name: true } },
+          },
           orderBy: { paymentDate: 'asc' },
         }),
         this.prisma.expenseClaim.findMany({
@@ -172,6 +180,45 @@ export class FinancialReportsService {
             employee: { select: { firstName: true, lastName: true } },
           },
           orderBy: { expenseDate: 'desc' },
+        }),
+        this.prisma.payslip.findMany({
+          where: {
+            companyId,
+            year: {
+              gte: Number(startStr.slice(0, 4)),
+              lte: Number(endStr.slice(0, 4)),
+            },
+          },
+          include: {
+            employee: { select: { firstName: true, lastName: true } },
+          },
+          orderBy: [{ year: 'desc' }, { month: 'desc' }, { createdAt: 'desc' }],
+        }),
+        this.prisma.hardwareAsset.findMany({
+          where: { companyId, status: { not: 'Retired' } },
+          select: {
+            id: true,
+            assetCode: true,
+            title: true,
+            assetType: true,
+            purchaseDate: true,
+            assetValue: true,
+            status: true,
+          },
+          orderBy: { assetCode: 'asc' },
+        }),
+        this.prisma.softwareLicense.findMany({
+          where: { companyId, status: { not: 'Retired' } },
+          select: {
+            id: true,
+            licenseCode: true,
+            title: true,
+            licenseType: true,
+            startDate: true,
+            annualCost: true,
+            status: true,
+          },
+          orderBy: { licenseCode: 'asc' },
         }),
       ]);
 
@@ -368,6 +415,79 @@ export class FinancialReportsService {
       }
     }
 
+    const revenueRows = includeRevenue
+      ? periodInvoices.map((inv) => ({
+          id: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          clientName: inv.client?.name ?? '—',
+          projectName: inv.project?.name ?? '—',
+          issueDate: inv.issueDate.toISOString().slice(0, 10),
+          subtotal: Number(inv.subtotal ?? 0),
+          taxAmount: Number(inv.taxAmount ?? 0),
+          totalAmount: Number(inv.totalAmount ?? 0),
+        }))
+      : [];
+
+    const paymentRows = includeCollections
+      ? periodPayments.map((p) => ({
+          id: p.id,
+          paymentCode: p.paymentCode,
+          clientName: p.client?.name ?? '—',
+          projectName: p.project?.name ?? '—',
+          date: p.paymentDate.toISOString().slice(0, 10),
+          paymentMethod: p.paymentMethod,
+          amount: Number(p.amountReceived ?? 0),
+        }))
+      : [];
+
+    const startYm = startStr.slice(0, 7);
+    const endYm = endStr.slice(0, 7);
+    const payrollRows = includeExpenses
+      ? candidatePayslips
+          .filter((p) => {
+            const ym = `${p.year}-${String(p.month).padStart(2, '0')}`;
+            return ym >= startYm && ym <= endYm;
+          })
+          .map((p) => {
+            const ym = `${p.year}-${String(p.month).padStart(2, '0')}`;
+            return {
+              id: p.id,
+              empName: p.employee
+                ? `${p.employee.firstName} ${p.employee.lastName}`.trim()
+                : '—',
+              month: formatMonthLabel(ym),
+              basicSalary: Number(p.basicSalary ?? 0),
+              allowances: Number(p.allowances ?? 0),
+              deductions: Number(p.deductions ?? 0),
+              netSalary: Number(p.netSalary ?? 0),
+              status: p.status,
+            };
+          })
+      : [];
+
+    const assetRows = [
+      ...hardwareAssets.map((h) => ({
+        id: h.id,
+        code: h.assetCode,
+        title: h.title,
+        assetClass: 'Hardware',
+        category: h.assetType,
+        date: h.purchaseDate.toISOString().slice(0, 10),
+        value: Number(h.assetValue ?? 0),
+        status: h.status,
+      })),
+      ...softwareLicenses.map((s) => ({
+        id: s.id,
+        code: s.licenseCode,
+        title: s.title,
+        assetClass: 'Software',
+        category: s.licenseType,
+        date: s.startDate.toISOString().slice(0, 10),
+        value: Number(s.annualCost ?? 0),
+        status: s.status,
+      })),
+    ];
+
     const expenseRows = includeExpenses
       ? periodExpenses.map((e) => ({
           id: e.id,
@@ -415,7 +535,11 @@ export class FinancialReportsService {
       })),
       receivablesRows,
       agingSummary,
+      revenueRows,
+      paymentRows,
       expenseRows,
+      payrollRows,
+      assetRows,
       filters: {
         clients: clients.map((c) => ({ id: c.id, name: c.name })),
         projects: projects.map((p) => ({
@@ -458,6 +582,6 @@ export class FinancialReportsService {
         .map(escape)
         .join(','),
     );
-    return [headers.map(escape).join(','), ...rows].join('\n');
+    return '\uFEFF' + [headers.map(escape).join(','), ...rows].join('\n');
   }
 }

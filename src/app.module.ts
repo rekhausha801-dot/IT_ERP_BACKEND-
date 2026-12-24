@@ -25,6 +25,8 @@ import { ClientPaymentsModule } from './client-payments/client-payments.module';
 import { ClientInvoicesModule } from './client-invoices/client-invoices.module';
 import { ClientReportsModule } from './client-reports/client-reports.module';
 import { AccountsReceivableModule } from './accounts-receivable/accounts-receivable.module';
+import { PayslipsModule } from './payslips/payslips.module';
+import { AssetsModule } from './assets/assets.module';
 import { ClientRequirementsModule } from './client-requirements/client-requirements.module';
 import { ProjectsModule } from './projects/projects.module';
 import { CompanyProfileModule } from './company-profile/company-profile.module';
@@ -68,6 +70,8 @@ import { FinancialReportsModule } from './financial-reports/financial-reports.mo
     ClientInvoicesModule,
     ClientReportsModule,
     AccountsReceivableModule,
+    PayslipsModule,
+    AssetsModule,
     ClientRequirementsModule,
     ProjectsModule,
     CompanyProfileModule,
