@@ -83,6 +83,16 @@ export class ClientInvoicesService {
     };
   }
 
+  async getDefaults(companyId: string): Promise<{ paymentTermsDays: number }> {
+    const paymentSettings = await this.prisma.paymentSettings.findUnique({
+      where: { companyId },
+      select: { paymentTermsDays: true },
+    });
+    return {
+      paymentTermsDays: paymentSettings?.paymentTermsDays ?? 30,
+    };
+  }
+
   async findAll(companyId: string) {
     const rows = await this.prisma.clientInvoice.findMany({
       where: { companyId },

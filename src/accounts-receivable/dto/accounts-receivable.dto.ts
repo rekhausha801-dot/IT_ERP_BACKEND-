@@ -51,4 +51,8 @@ export class UpdateReceivableDto {
   @IsOptional()
   @IsString()
   followUpNotes?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
 }

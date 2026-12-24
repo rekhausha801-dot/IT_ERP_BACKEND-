@@ -497,20 +497,39 @@ model AdvanceRequest {
   @@map("advance_requests")
 }
 
+enum ExpenseClaimStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REIMBURSED
+}
+
 model ExpenseClaim {
-  id          String        @id @default(uuid())
-  companyId   String
-  employeeId  String
-  title       String
-  category    String
-  amount      Decimal       @db.Decimal(12, 2)
-  expenseDate DateTime      @db.Date
-  status      RequestStatus @default(PENDING)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  id               String             @id @default(uuid())
+  companyId        String
+  employeeId       String
+  claimCode        String
+  title            String
+  category         String
+  amount           Decimal            @db.Decimal(12, 2)
+  expenseDate      DateTime           @db.Date
+  receiptNumber    String?
+  remarks          String?
+  status           ExpenseClaimStatus @default(PENDING)
+  createdByUserId  String
+  approvedByUserId String?
+  approvedAt       DateTime?
+  rejectedByUserId String?
+  rejectedAt       DateTime?
+  rejectionReason  String?
+  paidByUserId     String?
+  paidAt           DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
+  @@unique([companyId, claimCode])
   @@index([companyId])
   @@index([employeeId])
   @@map("expense_claims")
