@@ -211,7 +211,9 @@ export class ExpenseClaimsService {
       });
       if (!employee) {
         throw new BadRequestException(
-          'No active employee profile is linked to your account',
+          isElevated
+            ? 'Please select an employee for this expense claim (your account has no linked employee profile)'
+            : 'No active employee profile is linked to your account',
         );
       }
     }
