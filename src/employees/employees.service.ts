@@ -25,6 +25,45 @@ import {
   UpdateEmployeeDto,
 } from './dto/employee.dto';
 
+export const MAX_TEAM_SIZE = 15;
+
+export const JOB_ROLE_GROUPS = [
+  {
+    label: 'Leadership',
+    options: ['Team Leader', 'Tech Lead', 'Project Manager', 'Engineering Manager', 'Scrum Master', 'Product Owner'].map((v) => ({ value: v, label: v })),
+  },
+  {
+    label: 'Development',
+    options: ['Senior Developer', 'Junior Developer', 'Frontend Developer', 'Backend Developer', 'Full Stack Developer', 'Mobile App Developer', 'Software Architect'].map((v) => ({ value: v, label: v })),
+  },
+  {
+    label: 'Design',
+    options: ['UI/UX Designer', 'Graphic Designer'].map((v) => ({ value: v, label: v })),
+  },
+  {
+    label: 'Testing',
+    options: ['QA Engineer', 'QA Tester', 'Automation Tester'].map((v) => ({ value: v, label: v })),
+  },
+  {
+    label: 'Infrastructure',
+    options: ['DevOps Engineer', 'Cloud Engineer', 'System Administrator', 'Database Administrator', 'Cyber Security Analyst'].map((v) => ({ value: v, label: v })),
+  },
+  {
+    label: 'Data & AI',
+    options: ['Data Analyst', 'Data Engineer', 'Data Scientist', 'AI/ML Engineer'].map((v) => ({ value: v, label: v })),
+  },
+  {
+    label: 'Business',
+    options: ['Business Analyst', 'HR Executive', 'Recruiter', 'Accountant', 'Sales Executive', 'Marketing Executive', 'Customer Support Executive'].map((v) => ({ value: v, label: v })),
+  },
+  {
+    label: 'Trainee',
+    options: ['Intern', 'Trainee'].map((v) => ({ value: v, label: v })),
+  },
+];
+
+export const JOB_ROLES: string[] = JOB_ROLE_GROUPS.flatMap((g) => g.options.map((o) => o.value));
+
 @Injectable()
 export class EmployeesService {
   constructor(
@@ -293,6 +332,10 @@ export class EmployeesService {
         },
       });
 
+      const resolvedTeam = dto.teamId
+        ? await (tx as any).team.findFirst({ where: { id: dto.teamId, companyId }, select: { id: true, name: true } })
+        : null;
+
       const createdEmployee = await tx.employee.create({
         data: {
           companyId,
@@ -306,7 +349,9 @@ export class EmployeesService {
           departmentId: resolvedDeptId,
           designationId: resolvedDesigId,
           branchId: dto.branchId,
-          teamAssignment: dto.teamAssignment,
+          teamId: resolvedTeam?.id ?? null,
+          jobRole: dto.jobRole || null,
+          teamAssignment: resolvedTeam?.name ?? dto.teamAssignment ?? null,
           joiningDate: dto.joiningDate ? new Date(dto.joiningDate) : null,
           dateOfBirth: (dto as any).dob ? new Date((dto as any).dob) : null,
           gender: (dto as any).gender || null,
@@ -513,7 +558,8 @@ export class EmployeesService {
           : {}),
         ...(dto.basicSalary !== undefined ? { basicSalary: dto.basicSalary } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-        ...(dto.teamAssignment !== undefined ? { teamAssignment: dto.teamAssignment } : {}),
+        ...(dto.teamAssignment !== undefined ? { teamAssignment: dto.teamAssignment } : {}),        ...(dto.jobRole !== undefined ? { jobRole: dto.jobRole || null } : {}),
+        ...(dto.teamId ? { teamId: dto.teamId, teamAssignment: (await (this.prisma as any).team.findFirstOrThrow({ where: { id: dto.teamId, companyId } })).name } : {}),
         ...(dto.workMode !== undefined ? { workMode: dto.workMode } : {}),
         ...(dto.jobLevel !== undefined ? { jobLevel: dto.jobLevel } : {}),
         ...(dto.previousCompany !== undefined ? { previousCompany: dto.previousCompany } : {}),
@@ -771,6 +817,102 @@ export class EmployeesService {
 
     if (!isHrOrAdmin && user.employeeId !== employeeId) {
       throw new ForbiddenException('You can only access your own employee profile');
+    }
+  }
+
+  getJobRoles() {
+    return JOB_ROLE_GROUPS;
+  }
+
+  async getTeams(companyId: string) {
+    const teams = await (this.prisma as any).team.findMany({
+      where: { companyId },
+      include: {
+        teamLeader: {
+          select: { id: true, employeeCode: true, firstName: true, lastName: true, email: true },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+    return teams.map((t: any) => ({
+      id: t.id,
+      name: t.name,
+      teamLeaderId: t.teamLeaderId,
+      teamLeaderName: t.teamLeader
+        ? `${t.teamLeader.firstName || ''} ${t.teamLeader.lastName || ''}`.trim() || t.teamLeader.email
+        : null,
+    }));
+  }
+
+  async getTeamLeaders(companyId: string) {
+    const teams = await (this.prisma as any).team.findMany({
+      where: { companyId, teamLeaderId: { not: null } },
+      include: {
+        teamLeader: {
+          select: { id: true, employeeCode: true, firstName: true, lastName: true, email: true },
+        },
+      },
+    });
+    return teams.map((t: any) => ({
+      teamId: t.id,
+      teamName: t.name,
+      leader: t.teamLeader,
+    }));
+  }
+
+  private async syncTeamLeaderInTx(
+    tx: any,
+    companyId: string,
+    employeeId: string,
+    jobRole: string | null | undefined,
+    teamId: string | null | undefined,
+    isActive = true,
+    employmentType?: string,
+  ) {
+    if (teamId) {
+      const team = await tx.team.findFirst({ where: { id: teamId, companyId } });
+      if (!team) {
+        throw new BadRequestException('Selected team does not belong to your company');
+      }
+      const memberCount = await tx.employee.count({
+        where: { companyId, teamId, isActive: true, id: { not: employeeId } },
+      });
+      if (memberCount >= MAX_TEAM_SIZE) {
+        throw new BadRequestException(`Team has reached maximum capacity of ${MAX_TEAM_SIZE} members`);
+      }
+    }
+
+    if (jobRole === 'Team Leader') {
+      if (!isActive) {
+        throw new BadRequestException('Inactive employees cannot be assigned as Team Leader');
+      }
+      if (employmentType && employmentType !== 'FULL_TIME') {
+        throw new BadRequestException('A Team Leader must be Full Time');
+      }
+    }
+
+    // Clear old leadership if role changed, deactivated, or team changed
+    await tx.team.updateMany({
+      where: {
+        companyId,
+        teamLeaderId: employeeId,
+        ...(jobRole === 'Team Leader' && isActive && teamId ? { id: { not: teamId } } : {}),
+      },
+      data: { teamLeaderId: null },
+    });
+
+    if (jobRole === 'Team Leader' && isActive && teamId) {
+      const res = await tx.team.updateMany({
+        where: {
+          id: teamId,
+          companyId,
+          OR: [{ teamLeaderId: null }, { teamLeaderId: employeeId }],
+        },
+        data: { teamLeaderId: employeeId },
+      });
+      if (res.count === 0) {
+        throw new BadRequestException('This team already has a Team Leader');
+      }
     }
   }
 

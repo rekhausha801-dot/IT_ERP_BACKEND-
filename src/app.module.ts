@@ -29,6 +29,9 @@ import { PayslipsModule } from './payslips/payslips.module';
 import { AssetsModule } from './assets/assets.module';
 import { ClientRequirementsModule } from './client-requirements/client-requirements.module';
 import { ProjectsModule } from './projects/projects.module';
+import { EmployeeSelfServiceModule } from './employee-self-service/employee-self-service.module';
+import { RecruitmentModule } from './recruitment/recruitment.module';
+import { PayrollModule } from './payroll/payroll.module';
 import { CompanyProfileModule } from './company-profile/company-profile.module';
 import { RbacModule } from './rbac/rbac.module';
 import { UsersModule } from './users/users.module';
@@ -74,6 +77,9 @@ import { FinancialReportsModule } from './financial-reports/financial-reports.mo
     AssetsModule,
     ClientRequirementsModule,
     ProjectsModule,
+    EmployeeSelfServiceModule,
+    RecruitmentModule,
+    PayrollModule,
     CompanyProfileModule,
     RbacModule,
     UsersModule,

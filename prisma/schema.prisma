@@ -84,10 +84,7 @@ model Company {
   paymentSettings      PaymentSettings?
   notificationSettings NotificationSettings?
   auditLogs            AuditLog[]
-  hardwareAssets       HardwareAsset[]
-  softwareLicenses     SoftwareLicense[]
-  assetAssignments     AssetAssignment[]
-  assetMaintenances    AssetMaintenance[]
+  teams                Team[]
 
   @@index([type])
   @@map("companies")
@@ -373,6 +370,10 @@ model Employee {
   workLocation          String?
   employmentType        EmploymentType @default(FULL_TIME)
   teamAssignment        String?
+  teamId                String?
+  jobRole               String?
+  team                  Team?          @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  ledTeam               Team?          @relation("TeamLeader")
   reportingManagerId    String?
   basicSalary           Decimal?       @db.Decimal(12, 2)
   workMode              String?
@@ -468,18 +469,24 @@ model Attendance {
 }
 
 model LeaveRequest {
-  id         String      @id @default(uuid())
-  companyId  String
-  employeeId String
-  leaveType  String
-  startDate  DateTime    @db.Date
-  endDate    DateTime    @db.Date
-  days       Float
-  reason     String?
-  status     LeaveStatus @default(PENDING)
-  approvedBy String?
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  id               String      @id @default(uuid())
+  companyId        String
+  employeeId       String
+  leaveType        String
+  durationType     String      @default("Full Day")
+  startDate        DateTime    @db.Date
+  endDate          DateTime    @db.Date
+  days             Float
+  reason           String?
+  documentName     String?
+  documentPath     String?
+  emergencyContact String?
+  status           LeaveStatus @default(PENDING)
+  approvedBy       String?
+  rejectReason     String?
+  reviewedAt       DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
 
   company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
@@ -487,6 +494,123 @@ model LeaveRequest {
   @@index([companyId])
   @@index([employeeId])
   @@map("leave_requests")
+}
+
+model LeaveQuota {
+  id           String   @id @default(uuid())
+  companyId    String
+  employeeId   String
+  year         Int
+  leaveType    String
+  assignedDays Float
+  updatedBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([employeeId, year, leaveType])
+  @@index([companyId, year])
+  @@map("leave_quotas")
+}
+
+model CompanyHoliday {
+  id          String    @id @default(uuid())
+  companyId   String
+  name        String
+  date        DateTime  @db.Date
+  endDate     DateTime? @db.Date
+  description String?
+  status      String    @default("DRAFT")
+  createdBy   String?
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([companyId, date])
+  @@index([companyId, status])
+  @@map("company_holidays")
+}
+
+model Candidate {
+  id          String   @id @default(uuid())
+  companyId   String
+  name        String
+  position    String
+  department  String
+  experience  Float    @default(0)
+  expectedCtc Float    @default(0)
+  phone       String
+  email       String
+  stage       String   @default("Applied")
+  rating      Int?
+  employeeId  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, email, position])
+  @@index([companyId, stage])
+  @@map("candidates")
+}
+
+model PayrollRecord {
+  id              String    @id @default(uuid())
+  companyId       String
+  employeeId      String
+  month           String
+  basicSalary       Float     @default(0)
+  da                Float     @default(0)
+  hra               Float     @default(0)
+  allowances        Float     @default(0)
+  otherAllowances   Float     @default(0)
+  overtimePay       Float     @default(0)
+  otHours           Float     @default(0)
+  bonus             Float     @default(0)
+  arrears           Float     @default(0)
+  grossSalary       Float     @default(0)
+  pfDeduction       Float     @default(0)
+  esiDeduction      Float     @default(0)
+  professionalTax   Float     @default(0)
+  labourWelfareFund Float     @default(0)
+  tdsDeduction      Float     @default(0)
+  lopDeduction      Float     @default(0)
+  otherDeductions   Float     @default(0)
+  totalDeductions   Float     @default(0)
+  employerPf        Float     @default(0)
+  employerEsi       Float     @default(0)
+  netPayable        Float     @default(0)
+  workingDays       Float     @default(26)
+  paidDays          Float     @default(26)
+  lopDays           Float     @default(0)
+  reason            String?
+  status            String    @default("Pending Approval")
+  enteredBy         String?
+  approvedBy        String?
+  approvedAt             DateTime?
+  disbursedAt            DateTime?
+  paymentStatusChangedBy String?
+  paymentStatusChangedAt DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([companyId, employeeId, month])
+  @@index([companyId, month])
+  @@map("payroll_records")
+}
+
+model Team {
+  id           String   @id @default(uuid())
+  companyId    String
+  name         String
+  teamLeaderId String?  @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  teamLeader Employee?  @relation("TeamLeader", fields: [teamLeaderId], references: [id], onDelete: SetNull)
+  members    Employee[] @relation("TeamMembers")
+
+  @@unique([companyId, name])
+  @@index([companyId])
+  @@map("teams")
 }
 
 model AdvanceRequest {
@@ -1424,6 +1548,42 @@ model Task {
   @@map("tasks")
 }
 
+model PermissionRequest {
+  id              String    @id @default(uuid())
+  companyId       String
+  employeeId      String
+  date            DateTime  @db.Date
+  fromTime        String
+  toTime          String
+  durationMinutes Int
+  reason          String
+  status          String    @default("PENDING")
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  approveNote     String?
+  rejectReason    String?
+  createdAt       DateTime  @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, employeeId, date])
+  @@map("permission_requests")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  companyId String
+  userId    String
+  title     String
+  message   String
+  type      String   @default("info")
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([companyId, userId, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
 model MissingPunchRequest {
   id                String    @id @default(uuid())
   companyId         String
@@ -1446,40 +1606,4 @@ model MissingPunchRequest {
 
   @@index([companyId, date])
   @@map("missing_punch_requests")
-}
-
-model Notification {
-  id        String   @id @default(uuid())
-  companyId String
-  userId    String
-  title     String
-  message   String
-  type      String   @default("info")
-  isRead    Boolean  @default(false)
-  createdAt DateTime @default(now())
-
-  @@index([companyId, userId, createdAt(sort: Desc)])
-  @@map("notifications")
-}
-
-model PermissionRequest {
-  id              String    @id @default(uuid())
-  companyId       String
-  employeeId      String
-  date            DateTime  @db.Date
-  fromTime        String
-  toTime          String
-  durationMinutes Int
-  reason          String
-  status          String    @default("PENDING")
-  reviewedBy      String?
-  reviewedAt      DateTime?
-  rejectReason    String?
-  createdAt       DateTime  @default(now())
-  approveNote     String?
-
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@index([companyId, employeeId, date])
-  @@map("permission_requests")
 }
