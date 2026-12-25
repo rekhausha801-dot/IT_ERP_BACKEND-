@@ -24,6 +24,9 @@ import { ResourceAllocationsModule } from './resource-allocations/resource-alloc
 import { ClientPaymentsModule } from './client-payments/client-payments.module';
 import { ClientInvoicesModule } from './client-invoices/client-invoices.module';
 import { ClientReportsModule } from './client-reports/client-reports.module';
+import { AccountsReceivableModule } from './accounts-receivable/accounts-receivable.module';
+import { PayslipsModule } from './payslips/payslips.module';
+import { AssetsModule } from './assets/assets.module';
 import { ClientRequirementsModule } from './client-requirements/client-requirements.module';
 import { ProjectsModule } from './projects/projects.module';
 import { EmployeeSelfServiceModule } from './employee-self-service/employee-self-service.module';
@@ -37,6 +40,8 @@ import { TaxSettingsModule } from './tax-settings/tax-settings.module';
 import { PaymentSettingsModule } from './payment-settings/payment-settings.module';
 import { NotificationSettingsModule } from './notification-settings/notification-settings.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
+import { ExpenseClaimsModule } from './expense-claims/expense-claims.module';
+import { FinancialReportsModule } from './financial-reports/financial-reports.module';
 
 @Module({
   imports: [
@@ -67,6 +72,9 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
     ClientPaymentsModule,
     ClientInvoicesModule,
     ClientReportsModule,
+    AccountsReceivableModule,
+    PayslipsModule,
+    AssetsModule,
     ClientRequirementsModule,
     ProjectsModule,
     EmployeeSelfServiceModule,
@@ -80,6 +88,8 @@ import { AuditLogsModule } from './audit-logs/audit-logs.module';
     PaymentSettingsModule,
     NotificationSettingsModule,
     AuditLogsModule,
+    ExpenseClaimsModule,
+    FinancialReportsModule,
   ],
 })
 export class AppModule { }

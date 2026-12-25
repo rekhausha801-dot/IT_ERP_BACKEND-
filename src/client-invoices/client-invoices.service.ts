@@ -5,6 +5,36 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateClientInvoiceDto } from './dto/client-invoice.dto';
+import { getNextFinancialYearInvoiceNumber } from './invoice-number.helper';
+
+function getKolkataTodayString(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function parsePaymentTermsDays(
+  paymentTerms?: string | null,
+  fallbackDays = 30,
+): number {
+  const raw = (paymentTerms ?? '').trim();
+  if (raw) {
+    if (/due\s*on\s*receipt|immediate/i.test(raw)) {
+      return 0;
+    }
+    const match = raw.match(/(?:net\s*)?(\d+)\s*(?:days?)?/i);
+    if (match) {
+      const parsed = Number(match[1]);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        return parsed;
+      }
+    }
+  }
+  return Number.isFinite(fallbackDays) && fallbackDays >= 0 ? fallbackDays : 30;
+}
 
 @Injectable()
 export class ClientInvoicesService {
@@ -17,15 +47,18 @@ export class ClientInvoicesService {
       .reduce((sum: number, p: any) => sum + Number(p.amountReceived ?? 0), 0);
     const pendingAmount = Math.max(0, totalAmount - paidAmount);
 
+    const dueStr = row.dueDate.toISOString().slice(0, 10);
+    const todayStr = getKolkataTodayString();
+
     let computedStatus = 'Unpaid';
     if (row.status === 'Cancelled') {
       computedStatus = 'Cancelled';
     } else if (paidAmount >= totalAmount && totalAmount > 0) {
       computedStatus = 'Paid';
+    } else if (dueStr < todayStr) {
+      computedStatus = 'Overdue';
     } else if (paidAmount > 0) {
       computedStatus = 'Partially Paid';
-    } else if (row.dueDate && new Date(row.dueDate) < new Date(new Date().toISOString().slice(0, 10))) {
-      computedStatus = 'Overdue';
     }
 
     return {
@@ -50,6 +83,16 @@ export class ClientInvoicesService {
     };
   }
 
+  async getDefaults(companyId: string): Promise<{ paymentTermsDays: number }> {
+    const paymentSettings = await this.prisma.paymentSettings.findUnique({
+      where: { companyId },
+      select: { paymentTermsDays: true },
+    });
+    return {
+      paymentTermsDays: paymentSettings?.paymentTermsDays ?? 30,
+    };
+  }
+
   async findAll(companyId: string) {
     const rows = await this.prisma.clientInvoice.findMany({
       where: { companyId },
@@ -64,10 +107,13 @@ export class ClientInvoicesService {
   }
 
   async create(companyId: string, dto: CreateClientInvoiceDto) {
-    const issueDate = new Date(dto.issueDate);
-    const dueDate = new Date(dto.dueDate);
-    if (dueDate < issueDate) {
-      throw new BadRequestException('Due date must be on or after issue date');
+    const issueStr = dto.issueDate.slice(0, 10);
+    const issueDate = new Date(`${issueStr}T00:00:00.000Z`);
+    if (dto.dueDate) {
+      const dueStr = dto.dueDate.slice(0, 10);
+      if (dueStr < issueStr) {
+        throw new BadRequestException('Due date must be on or after issue date');
+      }
     }
 
     const subtotal = Number(dto.subtotal);
@@ -90,8 +136,9 @@ export class ClientInvoicesService {
               clientId: string;
               companyId: string;
               projectValue: any;
+              paymentTerms: string | null;
             }>
-          >`SELECT id, "clientId", "companyId", "projectValue" FROM projects WHERE id = ${dto.projectId} AND "companyId" = ${companyId} FOR UPDATE`;
+          >`SELECT id, "clientId", "companyId", "projectValue", "paymentTerms" FROM projects WHERE id = ${dto.projectId} AND "companyId" = ${companyId} FOR UPDATE`;
 
           const project = lockedProjects[0];
           if (!project) {
@@ -107,6 +154,19 @@ export class ClientInvoicesService {
           if (projectValue <= 0) {
             throw new BadRequestException(
               'Project value is not set or is 0',
+            );
+          }
+
+          const existingActiveCount = await tx.clientInvoice.count({
+            where: {
+              companyId,
+              projectId: dto.projectId,
+              status: { not: 'Cancelled' },
+            },
+          });
+          if (existingActiveCount > 0) {
+            throw new BadRequestException(
+              'Only one active invoice is allowed per project',
             );
           }
 
@@ -127,8 +187,26 @@ export class ClientInvoicesService {
             );
           }
 
-          const count = await tx.clientInvoice.count({ where: { companyId } });
-          const invoiceNumber = `INV-${String(count + 1 + attempt).padStart(4, '0')}`;
+          let dueDate: Date;
+          if (dto.dueDate) {
+            dueDate = new Date(`${dto.dueDate.slice(0, 10)}T00:00:00.000Z`);
+          } else {
+            const paymentSettings = await tx.paymentSettings.findUnique({
+              where: { companyId },
+              select: { paymentTermsDays: true },
+            });
+            const termDays = parsePaymentTermsDays(
+              project.paymentTerms,
+              paymentSettings?.paymentTermsDays ?? 30,
+            );
+            dueDate = new Date(issueDate.getTime() + termDays * 86_400_000);
+          }
+
+          const invoiceNumber = await getNextFinancialYearInvoiceNumber(
+            tx,
+            companyId,
+            issueDate,
+          );
 
           const created = await tx.clientInvoice.create({
             data: {
@@ -143,6 +221,8 @@ export class ClientInvoicesService {
               totalAmount,
               status: 'Active',
               notes: dto.notes ?? null,
+              collectionOwner: dto.collectionOwner?.trim() || null,
+              followUpNotes: dto.followUpNotes?.trim() || null,
             },
             include: {
               client: { select: { name: true } },
