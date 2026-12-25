@@ -85,6 +85,10 @@ model Company {
   notificationSettings NotificationSettings?
   auditLogs            AuditLog[]
   teams                Team[]
+  hardwareAssets       HardwareAsset[]
+  softwareLicenses     SoftwareLicense[]
+  assetAssignments     AssetAssignment[]
+  assetMaintenances    AssetMaintenance[]
 
   @@index([type])
   @@map("companies")
