@@ -38,6 +38,7 @@ export class ExpenseClaimsController {
     'HR_MANAGER',
     'PROJECT_MANAGER',
     'EMPLOYEE',
+    'TEAM_LEAD',
   )
   @RequirePermission('expenses', 'view')
   findAll(@CurrentUser() user: AuthenticatedUser) {
@@ -52,6 +53,7 @@ export class ExpenseClaimsController {
     'HR_MANAGER',
     'PROJECT_MANAGER',
     'EMPLOYEE',
+    'TEAM_LEAD',
   )
   @RequirePermission('expenses', 'create')
   create(

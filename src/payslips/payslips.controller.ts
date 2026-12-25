@@ -33,7 +33,7 @@ export class PayslipsController {
   constructor(private readonly payslipsService: PayslipsService) {}
 
   @Get()
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'FINANCE', 'EMPLOYEE')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'FINANCE', 'EMPLOYEE', 'TEAM_LEAD')
   findAll(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryPayslipsDto,
@@ -42,7 +42,7 @@ export class PayslipsController {
   }
 
   @Get(':id')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'FINANCE', 'EMPLOYEE')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'FINANCE', 'EMPLOYEE', 'TEAM_LEAD')
   findOne(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.payslipsService.findOne(user, id);
   }
