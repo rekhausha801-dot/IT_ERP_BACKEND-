@@ -87,6 +87,7 @@ model Company {
   teams                Team[]
 
   @@index([type])
+  @@map("companies")
 }
 
 model CompanyProfile {
@@ -550,25 +551,34 @@ model PayrollRecord {
   companyId       String
   employeeId      String
   month           String
-  basicSalary     Float     @default(0)
-  hra             Float     @default(0)
-  allowances      Float     @default(0)
-  overtimePay     Float     @default(0)
-  bonus           Float     @default(0)
-  grossSalary     Float     @default(0)
-  pfDeduction     Float     @default(0)
-  esiDeduction    Float     @default(0)
-  tdsDeduction    Float     @default(0)
-  lopDeduction    Float     @default(0)
-  otherDeductions Float     @default(0)
-  totalDeductions Float     @default(0)
-  netPayable      Float     @default(0)
-  workingDays     Float     @default(26)
-  paidDays        Float     @default(26)
-  lopDays         Float     @default(0)
-  reason          String?
-  status          String    @default("Pending Approval")
-  approvedBy      String?
+  basicSalary       Float     @default(0)
+  da                Float     @default(0)
+  hra               Float     @default(0)
+  allowances        Float     @default(0)
+  otherAllowances   Float     @default(0)
+  overtimePay       Float     @default(0)
+  otHours           Float     @default(0)
+  bonus             Float     @default(0)
+  arrears           Float     @default(0)
+  grossSalary       Float     @default(0)
+  pfDeduction       Float     @default(0)
+  esiDeduction      Float     @default(0)
+  professionalTax   Float     @default(0)
+  labourWelfareFund Float     @default(0)
+  tdsDeduction      Float     @default(0)
+  lopDeduction      Float     @default(0)
+  otherDeductions   Float     @default(0)
+  totalDeductions   Float     @default(0)
+  employerPf        Float     @default(0)
+  employerEsi       Float     @default(0)
+  netPayable        Float     @default(0)
+  workingDays       Float     @default(26)
+  paidDays          Float     @default(26)
+  lopDays           Float     @default(0)
+  reason            String?
+  status            String    @default("Pending Approval")
+  enteredBy         String?
+  approvedBy        String?
   approvedAt      DateTime?
   disbursedAt     DateTime?
   createdAt       DateTime  @default(now())

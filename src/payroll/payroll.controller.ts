@@ -42,13 +42,14 @@ export class PayrollController {
   @Post('manual')
   createManual(
     @CurrentUser('companyId') companyId: string,
+    @CurrentUser('id') userId: string,
     @CurrentUser('roleName') role: string,
     @Body() dto: CreatePayrollDto,
   ) {
     if (!isHrOrAdminRole(role)) {
       throw new ForbiddenException('Only HR or Admin can create payroll entries');
     }
-    return this.payrollService.createManual(companyId, dto);
+    return this.payrollService.createManual(companyId, dto, userId);
   }
 
   @Patch(':id')

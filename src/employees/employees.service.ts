@@ -332,6 +332,10 @@ export class EmployeesService {
         },
       });
 
+      const resolvedTeam = dto.teamId
+        ? await (tx as any).team.findFirst({ where: { id: dto.teamId, companyId }, select: { id: true, name: true } })
+        : null;
+
       const createdEmployee = await tx.employee.create({
         data: {
           companyId,
@@ -345,7 +349,9 @@ export class EmployeesService {
           departmentId: resolvedDeptId,
           designationId: resolvedDesigId,
           branchId: dto.branchId,
-          teamAssignment: dto.teamAssignment,
+          teamId: resolvedTeam?.id ?? null,
+          jobRole: dto.jobRole || null,
+          teamAssignment: resolvedTeam?.name ?? dto.teamAssignment ?? null,
           joiningDate: dto.joiningDate ? new Date(dto.joiningDate) : null,
           dateOfBirth: (dto as any).dob ? new Date((dto as any).dob) : null,
           gender: (dto as any).gender || null,
@@ -552,7 +558,8 @@ export class EmployeesService {
           : {}),
         ...(dto.basicSalary !== undefined ? { basicSalary: dto.basicSalary } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-        ...(dto.teamAssignment !== undefined ? { teamAssignment: dto.teamAssignment } : {}),
+        ...(dto.teamAssignment !== undefined ? { teamAssignment: dto.teamAssignment } : {}),        ...(dto.jobRole !== undefined ? { jobRole: dto.jobRole || null } : {}),
+        ...(dto.teamId ? { teamId: dto.teamId, teamAssignment: (await (this.prisma as any).team.findFirstOrThrow({ where: { id: dto.teamId, companyId } })).name } : {}),
         ...(dto.workMode !== undefined ? { workMode: dto.workMode } : {}),
         ...(dto.jobLevel !== undefined ? { jobLevel: dto.jobLevel } : {}),
         ...(dto.previousCompany !== undefined ? { previousCompany: dto.previousCompany } : {}),

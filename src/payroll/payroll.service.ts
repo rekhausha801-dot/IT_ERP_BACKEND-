@@ -7,37 +7,108 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePayrollDto, UpdatePayrollDto } from './dto/payroll.dto';
 
-function computeTotals(dto: Partial<CreatePayrollDto>) {
+export const DEFAULT_PAYROLL_SETTINGS = {
+  pfRate: 0.12,
+  pfCeiling: 25000,
+  esiEmployeeRate: 0.0075,
+  esiEmployerRate: 0.0325,
+  esiCeiling: 21000,
+};
+
+export function computeTotals(
+  dto: Partial<CreatePayrollDto>,
+  settings = DEFAULT_PAYROLL_SETTINGS,
+) {
   const basicSalary = Number(dto.basicSalary || 0);
+  const da = Number(dto.da || 0);
   const hra = Number(dto.hra || 0);
   const allowances = Number(dto.allowances || 0);
+  const otherAllowances = Number(dto.otherAllowances || 0);
   const overtimePay = Number(dto.overtimePay || 0);
+  const otHours = Number(dto.otHours || 0);
   const bonus = Number(dto.bonus || 0);
-  const grossSalary = basicSalary + hra + allowances + overtimePay + bonus;
+  const arrears = Number(dto.arrears || 0);
 
-  const pfDeduction = Number(dto.pfDeduction || 0);
-  const esiDeduction = Number(dto.esiDeduction || 0);
+  const fixedMonthlyEarnings = basicSalary + da + hra + allowances + otherAllowances;
+  const grossSalary = fixedMonthlyEarnings + overtimePay + bonus + arrears;
+
+  const workingDays = Number(dto.workingDays ?? 26);
+  const lopDays = Number(dto.lopDays ?? 0);
+  const paidDays = Math.max(0, workingDays - lopDays);
+
+  // 50% Labour Code wages rule
+  const wageBase = Math.max(basicSalary + da, grossSalary * 0.5);
+  const pfDeduction =
+    dto.pfDeduction !== undefined
+      ? Number(dto.pfDeduction)
+      : Math.round(Math.min(wageBase, settings.pfCeiling) * settings.pfRate);
+  const esiDeduction =
+    dto.esiDeduction !== undefined
+      ? Number(dto.esiDeduction)
+      : grossSalary <= settings.esiCeiling
+        ? Math.round(grossSalary * settings.esiEmployeeRate)
+        : 0;
+  const employerPf =
+    dto.employerPf !== undefined
+      ? Number(dto.employerPf)
+      : Math.round(Math.min(wageBase, settings.pfCeiling) * settings.pfRate);
+  const employerEsi =
+    dto.employerEsi !== undefined
+      ? Number(dto.employerEsi)
+      : grossSalary <= settings.esiCeiling
+        ? Math.round(grossSalary * settings.esiEmployerRate)
+        : 0;
+
+  const lopDeduction =
+    dto.lopDeduction !== undefined
+      ? Number(dto.lopDeduction)
+      : workingDays > 0 && lopDays > 0
+        ? Math.round((fixedMonthlyEarnings * lopDays) / workingDays)
+        : 0;
+
+  const professionalTax = Number(dto.professionalTax || 0);
+  const labourWelfareFund = Number(dto.labourWelfareFund || 0);
   const tdsDeduction = Number(dto.tdsDeduction || 0);
-  const lopDeduction = Number(dto.lopDeduction || 0);
   const otherDeductions = Number(dto.otherDeductions || 0);
   const totalDeductions =
-    pfDeduction + esiDeduction + tdsDeduction + lopDeduction + otherDeductions;
+    pfDeduction +
+    esiDeduction +
+    professionalTax +
+    labourWelfareFund +
+    tdsDeduction +
+    lopDeduction +
+    otherDeductions;
 
-  const netPayable = Math.max(0, grossSalary - totalDeductions);
+  const netPayable = grossSalary - totalDeductions;
+  if (netPayable < 0) {
+    throw new BadRequestException('Net pay cannot be negative');
+  }
+
   return {
     basicSalary,
+    da,
     hra,
     allowances,
+    otherAllowances,
     overtimePay,
+    otHours,
     bonus,
+    arrears,
     grossSalary,
     pfDeduction,
     esiDeduction,
+    professionalTax,
+    labourWelfareFund,
     tdsDeduction,
     lopDeduction,
     otherDeductions,
     totalDeductions,
+    employerPf,
+    employerEsi,
     netPayable,
+    workingDays,
+    paidDays,
+    lopDays,
   };
 }
 
@@ -83,7 +154,7 @@ export class PayrollService {
     });
   }
 
-  async createManual(companyId: string, dto: CreatePayrollDto) {
+  async createManual(companyId: string, dto: CreatePayrollDto, enteredBy?: string) {
     const existing = await (this.prisma as any).payrollRecord.findUnique({
       where: {
         companyId_employeeId_month: {
@@ -99,7 +170,11 @@ export class PayrollService {
       );
     }
 
-    const totals = computeTotals(dto);
+    const merged = {
+      ...existing,
+      ...dto,
+    };
+    const totals = computeTotals(merged);
     const status = dto.status === 'Draft' ? 'Draft' : 'Pending Approval';
 
     return (this.prisma as any).payrollRecord.create({
@@ -108,10 +183,8 @@ export class PayrollService {
         employeeId: dto.employeeId,
         month: dto.month,
         ...totals,
-        workingDays: Number(dto.workingDays ?? 26),
-        paidDays: Number(dto.paidDays ?? 26),
-        lopDays: Number(dto.lopDays ?? 0),
-        reason: dto.reason || null,
+        reason: dto.reason,
+        enteredBy: enteredBy || null,
         status,
       },
     });
@@ -128,7 +201,11 @@ export class PayrollService {
       throw new BadRequestException('Disbursed payroll records cannot be edited');
     }
 
-    const totals = computeTotals(dto);
+    const merged = {
+      ...existing,
+      ...dto,
+    };
+    const totals = computeTotals(merged);
     return (this.prisma as any).payrollRecord.update({
       where: { id },
       data: {
