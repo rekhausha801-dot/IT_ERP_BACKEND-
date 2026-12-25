@@ -579,9 +579,11 @@ model PayrollRecord {
   status            String    @default("Pending Approval")
   enteredBy         String?
   approvedBy        String?
-  approvedAt      DateTime?
-  disbursedAt     DateTime?
-  createdAt       DateTime  @default(now())
+  approvedAt             DateTime?
+  disbursedAt            DateTime?
+  paymentStatusChangedBy String?
+  paymentStatusChangedAt DateTime?
+  createdAt              DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   @@unique([companyId, employeeId, month])
