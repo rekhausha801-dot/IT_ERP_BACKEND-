@@ -180,6 +180,11 @@ export class EmployeeQueryDto {
   @IsOptional()
   @IsString()
   status?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  role?: string;
 }
 
 export class CreateDepartmentDto {

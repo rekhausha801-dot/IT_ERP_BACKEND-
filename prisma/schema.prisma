@@ -647,6 +647,10 @@ model ExpenseClaim {
   amount           Decimal            @db.Decimal(12, 2)
   expenseDate      DateTime           @db.Date
   receiptNumber    String?
+  billFileName     String?
+  billFilePath     String?
+  billMimeType     String?
+  billFileSize     Int?
   remarks          String?
   status           ExpenseClaimStatus @default(PENDING)
   createdByUserId  String

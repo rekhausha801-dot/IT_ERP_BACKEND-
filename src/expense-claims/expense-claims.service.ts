@@ -21,6 +21,7 @@ export type ExpenseUiStatus =
 const ELEVATED_ROLES = new Set([
   'SUPER_ADMIN',
   'ADMIN',
+  'COMPANY_ADMIN',
   'FINANCE',
   'HR_MANAGER',
 ]);
@@ -177,6 +178,10 @@ export class ExpenseClaimsService {
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new BadRequestException('Amount must be greater than 0');
     }
+    const receiptNumber = dto.receiptNumber?.trim();
+    if (!receiptNumber) {
+      throw new BadRequestException('Bill number is required');
+    }
 
     const role = normalizeRole(user.roleName);
     const isElevated = ELEVATED_ROLES.has(role);
@@ -259,7 +264,7 @@ export class ExpenseClaimsService {
               category: dto.category.trim(),
               amount,
               expenseDate,
-              receiptNumber: dto.receiptNumber?.trim() || null,
+              receiptNumber,
               remarks: dto.remarks?.trim() || null,
               status: 'PENDING',
               createdByUserId: user.id,

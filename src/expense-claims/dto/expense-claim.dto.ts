@@ -34,10 +34,10 @@ export class CreateExpenseClaimDto {
   @IsDateString()
   expenseDate?: string;
 
-  @IsOptional()
   @IsString()
+  @IsNotEmpty({ message: 'Bill number is required' })
   @MaxLength(100)
-  receiptNumber?: string;
+  receiptNumber!: string;
 
   @IsOptional()
   @IsString()

@@ -38,7 +38,7 @@ export class AssetsController {
 
   // Employee self-service: view only assets assigned to the logged-in employee
   @Get('my-assignments')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'EMPLOYEE')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'EMPLOYEE', 'TEAM_LEAD')
   listMyAssignments(@CurrentUser() user: AuthenticatedUser) {
     return this.assetsService.listMyAssignments(user.companyId, user.id);
   }

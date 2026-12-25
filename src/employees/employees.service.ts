@@ -124,10 +124,31 @@ export class EmployeesService {
     const limit = query.limit ?? 20;
     const skip = (page - 1) * limit;
 
+    const roleFilter = query.role?.trim();
+    const roleVariants = roleFilter
+      ? Array.from(
+          new Set([
+            roleFilter,
+            roleFilter.replace(/_/g, ' '),
+            roleFilter.replace(/\s+/g, '_'),
+          ]),
+        )
+      : [];
+
     const where: Prisma.EmployeeWhereInput = {
       companyId,
       ...(query.status
         ? { isActive: query.status.toLowerCase() === 'active' }
+        : {}),
+      ...(roleVariants.length > 0
+        ? {
+            user: {
+              isActive: true,
+              OR: roleVariants.map((roleName) => ({
+                role: { name: { equals: roleName, mode: 'insensitive' } },
+              })),
+            },
+          }
         : {}),
       ...(query.department
         ? { department: { name: { equals: query.department, mode: 'insensitive' } } }
