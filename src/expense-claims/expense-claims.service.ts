@@ -21,6 +21,7 @@ export type ExpenseUiStatus =
 const ELEVATED_ROLES = new Set([
   'SUPER_ADMIN',
   'ADMIN',
+  'COMPANY_ADMIN',
   'FINANCE',
   'HR_MANAGER',
 ]);

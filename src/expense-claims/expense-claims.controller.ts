@@ -34,6 +34,7 @@ export class ExpenseClaimsController {
   @Roles(
     'SUPER_ADMIN',
     'ADMIN',
+    'COMPANY_ADMIN',
     'FINANCE',
     'HR_MANAGER',
     'PROJECT_MANAGER',
@@ -49,6 +50,7 @@ export class ExpenseClaimsController {
   @Roles(
     'SUPER_ADMIN',
     'ADMIN',
+    'COMPANY_ADMIN',
     'FINANCE',
     'HR_MANAGER',
     'PROJECT_MANAGER',
@@ -64,14 +66,14 @@ export class ExpenseClaimsController {
   }
 
   @Patch(':id/approve')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'FINANCE', 'HR_MANAGER')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'FINANCE', 'HR_MANAGER')
   @RequirePermission('expenses', 'approve')
   approve(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.expenseClaimsService.approve(user, id);
   }
 
   @Patch(':id/reject')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'FINANCE', 'HR_MANAGER')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'FINANCE', 'HR_MANAGER')
   @RequirePermission('expenses', 'approve')
   reject(
     @CurrentUser() user: AuthenticatedUser,
@@ -82,7 +84,7 @@ export class ExpenseClaimsController {
   }
 
   @Patch(':id/mark-paid')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'FINANCE')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'COMPANY_ADMIN', 'FINANCE')
   @RequirePermission('expenses', 'edit')
   markPaid(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
     return this.expenseClaimsService.markPaid(user, id);
