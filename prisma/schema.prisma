@@ -1542,6 +1542,7 @@ model Task {
   taskType           String?
   estimatedHours     Int?
   remarks            String?
+  overdueNotifiedAt  DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -1586,6 +1587,7 @@ model Notification {
   title     String
   message   String
   type      String   @default("info")
+  link      String?
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
 

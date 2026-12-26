@@ -13,6 +13,26 @@ export class NotificationsService {
     });
   }
 
+  async createForUser(params: {
+    companyId: string;
+    userId: string;
+    title: string;
+    message: string;
+    type: string;
+    link?: string | null;
+  }) {
+    return this.prisma.notification.create({
+      data: {
+        companyId: params.companyId,
+        userId: params.userId,
+        title: params.title,
+        message: params.message,
+        type: params.type,
+        link: params.link ?? null,
+      },
+    });
+  }
+
   async markAsRead(user: any, id: string) {
     const existing = await this.prisma.notification.findFirst({
       where: { id, companyId: user.companyId, userId: user.id },

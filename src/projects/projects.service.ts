@@ -2,10 +2,12 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   CreateProjectDto,
   ProjectQueryDto,
@@ -14,7 +16,35 @@ import {
 
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly prisma: PrismaService) { }
+  private readonly logger = new Logger(ProjectsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationsService: NotificationsService,
+  ) { }
+
+  private async notifyProjectManagerAssigned(
+    companyId: string,
+    managerId: string,
+    project: { code?: string | null; name: string },
+  ) {
+    try {
+      const projectLabel = project.code ? `${project.code} - ${project.name}` : project.name;
+      await this.notificationsService.createForUser({
+        companyId,
+        userId: managerId,
+        type: 'PROJECT_ASSIGNED',
+        title: 'New Project Assigned',
+        message: `You have been assigned as Project Manager for ${projectLabel}.`,
+        link: '/app/projects/tracking',
+      });
+    } catch (error) {
+      this.logger.error(
+        `Failed to create PROJECT_ASSIGNED notification for manager ${managerId}`,
+        error,
+      );
+    }
+  }
 
   private async validateClientAndManager(
     companyId: string,
@@ -135,7 +165,7 @@ export class ProjectsService {
     const maxAttempts = 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        return await this.prisma.$transaction(async (tx) => {
+        const createdProject = await this.prisma.$transaction(async (tx) => {
           await tx.$executeRaw`
             SELECT pg_advisory_xact_lock(hashtext(${companyId}))
           `;
@@ -185,6 +215,16 @@ export class ProjectsService {
 
           return project;
         });
+
+        if (createdProject.managerId) {
+          await this.notifyProjectManagerAssigned(
+            companyId,
+            createdProject.managerId,
+            createdProject,
+          );
+        }
+
+        return createdProject;
       } catch (error) {
         const isCodeConflict =
           error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -201,10 +241,10 @@ export class ProjectsService {
   }
 
   async update(companyId: string, id: string, dto: UpdateProjectDto) {
-    await this.findOne(companyId, id);
+    const existing = await this.findOne(companyId, id);
     await this.validateClientAndManager(companyId, dto.clientId, dto.managerId);
 
-    return this.prisma.project.update({
+    const updated = await this.prisma.project.update({
       where: { id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
@@ -228,6 +268,12 @@ export class ProjectsService {
         manager: { select: { id: true, firstName: true, lastName: true } },
       },
     });
+
+    if (dto.managerId && dto.managerId !== existing.managerId) {
+      await this.notifyProjectManagerAssigned(companyId, dto.managerId, updated);
+    }
+
+    return updated;
   }
 
   async updateStatus(companyId: string, id: string, status: string) {
