@@ -85,6 +85,10 @@ model Company {
   notificationSettings NotificationSettings?
   auditLogs            AuditLog[]
   teams                Team[]
+  hardwareAssets       HardwareAsset[]
+  softwareLicenses     SoftwareLicense[]
+  assetAssignments     AssetAssignment[]
+  assetMaintenances    AssetMaintenance[]
 
   @@index([type])
   @@map("companies")
@@ -113,11 +117,11 @@ model CompanyProfile {
 }
 
 model TaxSettings {
-  id           String   @id @default(uuid())
-  companyId    String   @unique
-  gstRate      Decimal  @default(18) @db.Decimal(5, 2)
-  pfRate       Decimal  @default(12) @db.Decimal(5, 2)
-  esiThreshold Decimal  @default(21000) @db.Decimal(12, 2)
+  id                     String   @id @default(uuid())
+  companyId              String   @unique
+  gstRate                Decimal  @default(18) @db.Decimal(5, 2)
+  pfRate                 Decimal  @default(12) @db.Decimal(5, 2)
+  esiThreshold           Decimal  @default(21000) @db.Decimal(12, 2)
   ptDefault              Decimal  @default(200) @db.Decimal(12, 2)
   tdsRate                Decimal  @default(10) @db.Decimal(5, 2)
   pfWageCeiling          Decimal  @default(25000) @db.Decimal(12, 2)
@@ -125,7 +129,7 @@ model TaxSettings {
   pfCeilingEffectiveDate DateTime @default(dbgenerated("'2026-09-17'")) @db.Date
   esiRate                Decimal  @default(0.75) @db.Decimal(5, 2)
   createdAt              DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  updatedAt              DateTime @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -552,44 +556,44 @@ model Candidate {
 }
 
 model PayrollRecord {
-  id              String    @id @default(uuid())
-  companyId       String
-  employeeId      String
-  month           String
-  basicSalary       Float     @default(0)
-  da                Float     @default(0)
-  hra               Float     @default(0)
-  allowances        Float     @default(0)
-  otherAllowances   Float     @default(0)
-  overtimePay       Float     @default(0)
-  otHours           Float     @default(0)
-  bonus             Float     @default(0)
-  arrears           Float     @default(0)
-  grossSalary       Float     @default(0)
-  pfDeduction       Float     @default(0)
-  esiDeduction      Float     @default(0)
-  professionalTax   Float     @default(0)
-  labourWelfareFund Float     @default(0)
-  tdsDeduction      Float     @default(0)
-  lopDeduction      Float     @default(0)
-  otherDeductions   Float     @default(0)
-  totalDeductions   Float     @default(0)
-  employerPf        Float     @default(0)
-  employerEsi       Float     @default(0)
-  netPayable        Float     @default(0)
-  workingDays       Float     @default(26)
-  paidDays          Float     @default(26)
-  lopDays           Float     @default(0)
-  reason            String?
-  status            String    @default("Pending Approval")
-  enteredBy         String?
-  approvedBy        String?
+  id                     String    @id @default(uuid())
+  companyId              String
+  employeeId             String
+  month                  String
+  basicSalary            Float     @default(0)
+  da                     Float     @default(0)
+  hra                    Float     @default(0)
+  allowances             Float     @default(0)
+  otherAllowances        Float     @default(0)
+  overtimePay            Float     @default(0)
+  otHours                Float     @default(0)
+  bonus                  Float     @default(0)
+  arrears                Float     @default(0)
+  grossSalary            Float     @default(0)
+  pfDeduction            Float     @default(0)
+  esiDeduction           Float     @default(0)
+  professionalTax        Float     @default(0)
+  labourWelfareFund      Float     @default(0)
+  tdsDeduction           Float     @default(0)
+  lopDeduction           Float     @default(0)
+  otherDeductions        Float     @default(0)
+  totalDeductions        Float     @default(0)
+  employerPf             Float     @default(0)
+  employerEsi            Float     @default(0)
+  netPayable             Float     @default(0)
+  workingDays            Float     @default(26)
+  paidDays               Float     @default(26)
+  lopDays                Float     @default(0)
+  reason                 String?
+  status                 String    @default("Pending Approval")
+  enteredBy              String?
+  approvedBy             String?
   approvedAt             DateTime?
   disbursedAt            DateTime?
   paymentStatusChangedBy String?
   paymentStatusChangedAt DateTime?
   createdAt              DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  updatedAt              DateTime  @updatedAt
 
   @@unique([companyId, employeeId, month])
   @@index([companyId, month])
@@ -1050,23 +1054,23 @@ model ClientPayment {
 }
 
 model ClientInvoice {
-  id            String    @id @default(uuid())
-  invoiceNumber String
-  companyId     String
-  clientId      String
-  projectId     String
-  issueDate     DateTime  @db.Date
-  dueDate       DateTime  @db.Date
-  subtotal      Decimal   @db.Decimal(12, 2)
-  taxAmount     Decimal   @default(0) @db.Decimal(12, 2)
-  totalAmount   Decimal   @db.Decimal(12, 2)
+  id              String    @id @default(uuid())
+  invoiceNumber   String
+  companyId       String
+  clientId        String
+  projectId       String
+  issueDate       DateTime  @db.Date
+  dueDate         DateTime  @db.Date
+  subtotal        Decimal   @db.Decimal(12, 2)
+  taxAmount       Decimal   @default(0) @db.Decimal(12, 2)
+  totalAmount     Decimal   @db.Decimal(12, 2)
   status          String    @default("Active")
   cancelledAt     DateTime?
   notes           String?
   collectionOwner String?
   followUpNotes   String?
   createdAt       DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  updatedAt       DateTime  @updatedAt
 
   company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   client   Client          @relation(fields: [clientId], references: [id], onDelete: Restrict)
@@ -1283,6 +1287,7 @@ model EmployeeBankDetails {
   accountNumberEncrypted String
   ifscCode               String
   branchName             String?
+  paymentMode            String?
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
