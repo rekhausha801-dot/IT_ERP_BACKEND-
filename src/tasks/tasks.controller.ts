@@ -45,7 +45,13 @@ export class TasksController {
     @Param('id') id: string,
     @Body() dto: UpdateMyTaskStatusDto,
   ) {
-    return this.tasksService.updateMyTaskStatus(user.companyId, user.employeeId, id, dto.status);
+    return this.tasksService.updateMyTaskStatus(
+      user.companyId,
+      user.employeeId,
+      id,
+      dto.status,
+      user.id,
+    );
   }
 
   @Get()
