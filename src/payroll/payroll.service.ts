@@ -125,16 +125,45 @@ export class PayrollService {
       orderBy: { createdAt: 'desc' },
     });
 
-    const empIds = Array.from(new Set(records.map((r: any) => r.employeeId))) as string[];
-    const employees = empIds.length > 0
+    const activeEmployees = await this.prisma.employee.findMany({
+      where: { companyId, isActive: true },
+      select: {
+        id: true,
+        employeeCode: true,
+        firstName: true,
+        lastName: true,
+        designation: { select: { name: true } },
+        employmentType: true,
+        joiningDate: true,
+        basicSalary: true,
+        hra: true,
+        annualCtc: true,
+        bankDetails: {
+          select: {
+            accountHolderName: true,
+            bankName: true,
+            accountNumberEncrypted: true,
+            ifscCode: true,
+            paymentMode: true,
+          },
+        },
+        department: { select: { name: true } },
+      },
+    });
+
+    const empIds = Array.from(
+      new Set([...records.map((r: any) => r.employeeId), ...activeEmployees.map((e) => e.id)]),
+    ) as string[];
+    const missingEmpIds = empIds.filter((id) => !activeEmployees.some((e) => e.id === id));
+    const inactiveWithRecords = missingEmpIds.length > 0
       ? await this.prisma.employee.findMany({
-          where: { id: { in: empIds } },
+          where: { id: { in: missingEmpIds } },
           select: {
             id: true,
             employeeCode: true,
             firstName: true,
             lastName: true,
-            designation: true,
+            designation: { select: { name: true } },
             employmentType: true,
             joiningDate: true,
             basicSalary: true,
@@ -142,15 +171,18 @@ export class PayrollService {
             annualCtc: true,
             bankDetails: {
               select: {
+                accountHolderName: true,
                 bankName: true,
                 accountNumberEncrypted: true,
                 ifscCode: true,
+                paymentMode: true,
               },
             },
             department: { select: { name: true } },
           },
         })
       : [];
+    const employees = [...activeEmployees, ...inactiveWithRecords];
     const empMap = new Map(employees.map((e) => [e.id, e]));
 
     const parseMonthBounds = (m: string): { start: Date; end: Date } | null => {
@@ -200,7 +232,7 @@ export class PayrollService {
           ])
         : [[], []];
 
-    return records.map((r: any) => {
+    const mappedRecords = records.map((r: any) => {
       const emp = empMap.get(r.employeeId);
       const name = emp
         ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.employeeCode
@@ -243,13 +275,15 @@ export class PayrollService {
         ...r,
         empId: emp?.employeeCode || r.employeeId,
         name,
-        designation: emp?.designation || '',
+        designation: emp?.designation?.name || null,
         employmentType: emp?.employmentType || null,
         joiningDate: emp?.joiningDate || null,
         department: emp?.department?.name || '--',
+        accountHolderName: emp?.bankDetails?.accountHolderName || null,
         bankName: emp?.bankDetails?.bankName || null,
         maskedAccountNumber,
         ifscCode: emp?.bankDetails?.ifscCode || null,
+        paymentMode: emp?.bankDetails?.paymentMode || null,
         masterBasicSalary: emp?.basicSalary !== null && emp?.basicSalary !== undefined ? Number(emp.basicSalary) : null,
         masterHra: emp?.hra !== null && emp?.hra !== undefined ? Number(emp.hra) : null,
         annualCtc: emp?.annualCtc !== null && emp?.annualCtc !== undefined ? Number(emp.annualCtc) : null,
@@ -259,6 +293,76 @@ export class PayrollService {
         leaveDays,
       };
     });
+
+    const recordEmpIds = new Set(records.map((r: any) => r.employeeId));
+    const activeBounds = month && month !== 'all' ? parseMonthBounds(month) : null;
+    const missingActive = activeEmployees
+      .filter((emp) => !recordEmpIds.has(emp.id))
+      .map((emp) => {
+        const name = `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.employeeCode;
+        const rawAcct = emp.bankDetails?.accountNumberEncrypted || '';
+        const maskedAccountNumber = rawAcct ? `****${String(rawAcct).slice(-4)}` : null;
+        let presentDays: number | null = null;
+        let absentDays: number | null = null;
+        let halfDays: number | null = null;
+        let leaveDays: number | null = null;
+
+        if (activeBounds) {
+          presentDays = 0;
+          absentDays = 0;
+          halfDays = 0;
+          leaveDays = 0;
+          for (const a of attendances) {
+            if (a.employeeId !== emp.id) continue;
+            const t = new Date(a.date).getTime();
+            if (t < activeBounds.start.getTime() || t > activeBounds.end.getTime()) continue;
+            const st = String(a.status || '').toUpperCase();
+            if (st === 'PRESENT') presentDays += 1;
+            else if (st === 'ABSENT') absentDays += 1;
+            else if (st === 'HALF_DAY') halfDays += 1;
+          }
+          for (const lv of approvedLeaves) {
+            if (lv.employeeId !== emp.id) continue;
+            const s = Math.max(new Date(lv.startDate).getTime(), activeBounds.start.getTime());
+            const e = Math.min(new Date(lv.endDate).getTime(), activeBounds.end.getTime());
+            if (e < s) continue;
+            if (String(lv.durationType || '').toLowerCase().includes('half') || lv.days === 0.5) {
+              leaveDays += 0.5;
+            } else {
+              const sDay = Date.UTC(new Date(s).getUTCFullYear(), new Date(s).getUTCMonth(), new Date(s).getUTCDate());
+              const eDay = Date.UTC(new Date(e).getUTCFullYear(), new Date(e).getUTCMonth(), new Date(e).getUTCDate());
+              leaveDays += Math.floor((eDay - sDay) / 86400000) + 1;
+            }
+          }
+        }
+
+        return {
+          id: `unprocessed-${emp.id}`,
+          employeeId: emp.id,
+          empId: emp.employeeCode,
+          name,
+          designation: emp.designation?.name || null,
+          employmentType: emp.employmentType || null,
+          joiningDate: emp.joiningDate || null,
+          department: emp.department?.name || '--',
+          accountHolderName: emp.bankDetails?.accountHolderName || null,
+          bankName: emp.bankDetails?.bankName || null,
+          maskedAccountNumber,
+          ifscCode: emp.bankDetails?.ifscCode || null,
+          paymentMode: emp.bankDetails?.paymentMode || null,
+          masterBasicSalary: emp.basicSalary !== null && emp.basicSalary !== undefined ? Number(emp.basicSalary) : null,
+          masterHra: emp.hra !== null && emp.hra !== undefined ? Number(emp.hra) : null,
+          annualCtc: emp.annualCtc !== null && emp.annualCtc !== undefined ? Number(emp.annualCtc) : null,
+          month: month && month !== 'all' ? month : null,
+          status: 'Not Processed',
+          presentDays,
+          absentDays,
+          halfDays,
+          leaveDays,
+        };
+      });
+
+    return [...mappedRecords, ...missingActive];
   }
 
   async createManual(companyId: string, dto: CreatePayrollDto, enteredBy?: string) {
