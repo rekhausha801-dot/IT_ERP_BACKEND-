@@ -1,9 +1,11 @@
+import { Type } from 'class-transformer';
 import {
   IsDateString,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   Min,
 } from 'class-validator';
 
@@ -21,11 +23,20 @@ export class CreateClientInvoiceDto {
   @IsDateString()
   dueDate?: string;
 
+  @Type(() => Number)
   @IsNumber()
   @Min(0.01)
   subtotal!: number;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(40)
+  gstRate?: number;
+
+  @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(0)
   taxAmount?: number;

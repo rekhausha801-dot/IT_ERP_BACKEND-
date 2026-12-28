@@ -236,7 +236,7 @@ export class ExpenseClaimsService {
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
-        return await this.prisma.$transaction(async (tx) => {
+        const createdMapped = await this.prisma.$transaction(async (tx) => {
           const existingCodes = await tx.expenseClaim.findMany({
             where: {
               companyId: user.companyId,
@@ -283,6 +283,16 @@ export class ExpenseClaimsService {
 
           return this.mapClaim(created, user.id);
         });
+
+        await this.notifyFinanceUsers({
+          companyId: user.companyId,
+          excludeUserId: user.id,
+          title: `New Expense Claim (${createdMapped.claimId})`,
+          message: `${createdMapped.empName} submitted a ${createdMapped.category} claim (₹${Number(createdMapped.amount).toLocaleString('en-IN')}).`,
+          type: 'EXPENSE_CLAIM_SUBMITTED',
+        });
+
+        return createdMapped;
       } catch (err: any) {
         if (err?.code === 'P2002' && attempt < maxAttempts - 1) {
           continue;
@@ -292,6 +302,44 @@ export class ExpenseClaimsService {
     }
 
     throw new BadRequestException('Failed to generate unique expense claim code');
+  }
+
+  private async notifyFinanceUsers(params: {
+    companyId: string;
+    excludeUserId?: string;
+    title: string;
+    message: string;
+    type: string;
+  }) {
+    try {
+      const financeUsers = await this.prisma.user.findMany({
+        where: {
+          companyId: params.companyId,
+          isActive: true,
+          ...(params.excludeUserId ? { id: { not: params.excludeUserId } } : {}),
+          role: {
+            isActive: true,
+            name: { equals: 'FINANCE', mode: 'insensitive' },
+          },
+        },
+        select: { id: true },
+      });
+
+      if (financeUsers.length > 0) {
+        await this.prisma.notification.createMany({
+          data: financeUsers.map((fu) => ({
+            companyId: params.companyId,
+            userId: fu.id,
+            title: params.title,
+            message: params.message,
+            type: params.type,
+            link: '/app/finance/expenses',
+          })),
+        });
+      }
+    } catch {
+      // Never block expense claim save or approval if notification write fails
+    }
   }
 
   private async findClaimOrThrow(companyId: string, id: string) {
@@ -343,6 +391,18 @@ export class ExpenseClaimsService {
     }
 
     const refreshed = await this.findClaimOrThrow(user.companyId, id);
+
+    const empName = refreshed.employee
+      ? `${refreshed.employee.firstName} ${refreshed.employee.lastName}`.trim()
+      : 'Employee';
+    const amountText = `₹${Number(refreshed.amount).toLocaleString('en-IN')}`;
+    await this.notifyFinanceUsers({
+      companyId: user.companyId,
+      title: `Expense Claim Ready to Pay (${refreshed.claimCode})`,
+      message: `${empName}'s ${refreshed.category} claim (${amountText}) was approved and is ready for payout.`,
+      type: 'EXPENSE_CLAIM_APPROVED',
+    });
+
     return this.mapClaim(refreshed, user.id);
   }
 
