@@ -36,18 +36,30 @@ export class MailService {
     }
   }
 
-  async sendMail(opts: { to: string; subject: string; html: string }) {
+  async sendMail(opts: {
+    to: string;
+    subject: string;
+    html: string;
+    text?: string;
+    fromName?: string;
+  }) {
     if (!this.transporter) {
       throw new Error('SMTP transporter not configured');
     }
-    const from =
+    const rawFrom =
       this.configService.get<string>('MAIL_FROM') ||
       this.configService.get<string>('SMTP_FROM') ||
       this.configService.get<string>('SMTP_USER');
+    const senderName = opts.fromName || 'IT ERP';
+    const from =
+      rawFrom && !rawFrom.includes('<')
+        ? `"${senderName}" <${rawFrom}>`
+        : rawFrom;
     return this.transporter.sendMail({
       from,
       to: opts.to,
       subject: opts.subject,
+      ...(opts.text ? { text: opts.text } : {}),
       html: opts.html,
     });
   }

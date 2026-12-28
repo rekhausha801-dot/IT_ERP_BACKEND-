@@ -3,12 +3,13 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { createCipheriv, createHash, randomBytes } from 'crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -468,8 +469,7 @@ export class EmployeesService {
       }
     }
 
-    const frontendUrl =
-      this.configService.get<string>('FRONTEND_URL') ?? 'http://localhost:5173';
+    const frontendUrl = this.getFrontendUrl();
     void this.mailService
       .sendEmployeeWelcomeEmail({
         to: dto.email,
@@ -535,8 +535,7 @@ export class EmployeesService {
       },
     });
 
-    const frontendUrl =
-      this.configService.get<string>('FRONTEND_URL') ?? 'http://localhost:5173';
+    const frontendUrl = this.getFrontendUrl();
     const mailResult = await this.mailService.sendEmployeeWelcomeEmail({
       to: employee.email,
       employeeName: `${employee.firstName} ${employee.lastName}`.trim(),
@@ -937,10 +936,53 @@ export class EmployeesService {
     }
   }
 
+  private getFrontendUrl(): string {
+    const url = this.configService.get<string>('FRONTEND_URL')?.trim();
+    if (url) return url.replace(/\/$/, '');
+    if ((this.configService.get<string>('nodeEnv') ?? 'development') === 'production') {
+      throw new InternalServerErrorException('FRONTEND_URL is not configured');
+    }
+    return 'http://localhost:5173';
+  }
+
+  private getEncryptionSecret(): string {
+    const secret = this.configService.get<string>('jwt.secret')?.trim();
+    if (!secret) {
+      throw new InternalServerErrorException('JWT_SECRET is not configured');
+    }
+    return secret;
+  }
+
+  private deriveAesKey(secret: string): Buffer {
+    return createHash('sha256').update(secret).digest();
+  }
+
+  private getBankEncryptionKey(): Buffer {
+    const bankKey = this.configService.get<string>('BANK_ENCRYPTION_KEY')?.trim();
+    if (bankKey) {
+      return this.deriveAesKey(bankKey);
+    }
+    return this.deriveAesKey(this.getEncryptionSecret());
+  }
+
+  private getLegacyJwtEncryptionKey(): Buffer | null {
+    const jwtSecret = this.configService.get<string>('jwt.secret')?.trim();
+    return jwtSecret ? this.deriveAesKey(jwtSecret) : null;
+  }
+
+  private decryptWithKey(parts: string[], key: Buffer): string {
+    const iv = Buffer.from(parts[0], 'hex');
+    const authTag = Buffer.from(parts[1], 'hex');
+    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(authTag);
+    return Buffer.concat([
+      decipher.update(Buffer.from(parts[2], 'hex')),
+      decipher.final(),
+    ]).toString('utf8');
+  }
+
   private encryptBankAccount(accountNumber: string): string {
-    const secret =
-      this.configService.get<string>('jwt.secret') ?? 'default-erp-secret';
-    const key = createHash('sha256').update(secret).digest();
+    const key = this.getBankEncryptionKey();
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', key, iv);
     const encrypted = Buffer.concat([
@@ -956,19 +998,24 @@ export class EmployeesService {
       if (!encrypted || typeof encrypted !== 'string') return '****';
       const parts = encrypted.split(':');
       if (parts.length === 3) {
-        const { createDecipheriv } = require('crypto');
-        const secret =
-          this.configService.get<string>('jwt.secret') ?? 'default-erp-secret';
-        const key = createHash('sha256').update(secret).digest();
-        const iv = Buffer.from(parts[0], 'hex');
-        const authTag = Buffer.from(parts[1], 'hex');
-        const decipher = createDecipheriv('aes-256-gcm', key, iv);
-        decipher.setAuthTag(authTag);
-        const decrypted = Buffer.concat([
-          decipher.update(Buffer.from(parts[2], 'hex')),
-          decipher.final(),
-        ]).toString('utf8');
-        return `****${decrypted.slice(-4) || ''}`;
+        const bankKeySecret = this.configService.get<string>('BANK_ENCRYPTION_KEY')?.trim();
+        const legacyKey = this.getLegacyJwtEncryptionKey();
+        const candidateKeys: Buffer[] = [];
+        if (bankKeySecret) {
+          candidateKeys.push(this.deriveAesKey(bankKeySecret));
+        }
+        if (legacyKey) {
+          candidateKeys.push(legacyKey);
+        }
+        for (const key of candidateKeys) {
+          try {
+            const decrypted = this.decryptWithKey(parts, key);
+            return `****${decrypted.slice(-4) || ''}`;
+          } catch {
+            // Try next fallback key
+          }
+        }
+        return '****';
       }
       return `****${encrypted.slice(-4) || ''}`;
     } catch {

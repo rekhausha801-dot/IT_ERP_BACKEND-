@@ -10,10 +10,27 @@ async function bootstrap(): Promise<void> {
 
   const apiPrefix = configService.get<string>('apiPrefix') ?? 'api/v1';
   const port = configService.get<number>('port') ?? 3000;
+  const nodeEnv = configService.get<string>('nodeEnv') ?? 'development';
+  const rawFrontendUrl = configService.get<string>('FRONTEND_URL')?.trim();
+  const allowedOrigins = rawFrontendUrl
+    ? rawFrontendUrl
+        .split(',')
+        .map((origin) => origin.trim().replace(/\/$/, ''))
+        .filter(Boolean)
+    : [];
+
+  if (nodeEnv === 'production' && allowedOrigins.length === 0) {
+    throw new Error('FRONTEND_URL must be configured in production');
+  }
 
   app.setGlobalPrefix(apiPrefix);
   app.enableCors({
-    origin: configService.get<string>('FRONTEND_URL') ?? true,
+    origin:
+      allowedOrigins.length > 0
+        ? allowedOrigins
+        : nodeEnv === 'production'
+          ? false
+          : ['http://localhost:5173', 'http://127.0.0.1:5173'],
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-company-id'],
     credentials: true,

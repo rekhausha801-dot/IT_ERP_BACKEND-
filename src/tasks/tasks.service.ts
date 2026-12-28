@@ -1,5 +1,5 @@
 
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
@@ -76,20 +76,37 @@ export class TasksService {
       description?: string | null;
       dueDate?: Date | null;
       project?: { name: string } | null;
-      assignedEmployee?: { firstName: string; lastName: string; email?: string | null } | null;
+      assignedEmployee?: {
+        firstName: string;
+        lastName: string;
+        email?: string | null;
+        user?: { email?: string | null } | null;
+      } | null;
     },
     assignerName: string,
-  ): Promise<string | undefined> {
+  ): Promise<{ emailSent: boolean; emailWarning?: string }> {
     const emp = task.assignedEmployee;
-    if (!emp) return undefined;
-    if (!emp.email) {
-      return 'Task assigned, but email not sent (employee has no email)';
+    if (!emp) return { emailSent: false };
+    const recipientEmail = emp.email?.trim() || emp.user?.email?.trim() || '';
+    if (!recipientEmail) {
+      this.logger.warn(`Task assignment email skipped for task "${task.title}": employee has no email`);
+      return {
+        emailSent: false,
+        emailWarning: 'Task assigned, but email not sent (employee has no email)',
+      };
     }
 
-    const appUrl =
+    const configuredUrl = (
       this.configService.get<string>('APP_URL') ||
-      this.configService.get<string>('FRONTEND_URL') ||
-      'http://localhost:5173';
+      this.configService.get<string>('FRONTEND_URL')
+    )?.trim();
+    if (
+      !configuredUrl &&
+      (this.configService.get<string>('nodeEnv') ?? 'development') === 'production'
+    ) {
+      throw new InternalServerErrorException('FRONTEND_URL is not configured');
+    }
+    const appUrl = (configuredUrl || 'http://localhost:5173').replace(/\/$/, '');
     const myTasksUrl = `${appUrl}/app/employee/projects-tasks`;
     const dueStr = task.dueDate ? task.dueDate.toISOString().split('T')[0] : 'Not set';
     const html = `
@@ -104,22 +121,41 @@ export class TasksService {
       <p><a href="${this.escapeHtml(myTasksUrl)}">View My Tasks</a></p>
     `;
 
+    const text = [
+      `Hello ${`${emp.firstName} ${emp.lastName}`.trim()},`,
+      '',
+      `You have been assigned a new task by ${assignerName}:`,
+      `Task: ${task.title}`,
+      `Project: ${task.project?.name || '—'}`,
+      `Description: ${task.description || '—'}`,
+      `Due Date: ${dueStr}`,
+      '',
+      `View My Tasks: ${myTasksUrl}`,
+    ].join('\n');
+
     try {
+      this.logger.log(`Sending task assignment email to ${recipientEmail} for task "${task.title}"`);
       const info = (await Promise.race([
         this.mailService.sendMail({
-          to: emp.email,
+          to: recipientEmail,
           subject: `Task Assigned: ${task.title}`,
+          fromName: 'IT ERP',
+          text,
           html,
         }),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('SMTP timeout')), 15000)),
       ])) as { messageId?: string; accepted?: unknown; rejected?: unknown; response?: string };
       this.logger.log(
-        `Task assignment email sent to ${emp.email}: messageId=${info?.messageId}, accepted=${JSON.stringify(info?.accepted)}, rejected=${JSON.stringify(info?.rejected)}, response=${info?.response}`,
+        `Task assignment email sent to ${recipientEmail}: messageId=${info?.messageId}, accepted=${JSON.stringify(info?.accepted)}, rejected=${JSON.stringify(info?.rejected)}, response=${info?.response}`,
       );
-      return undefined;
+      return { emailSent: true };
     } catch (err) {
-      this.logger.error(`Failed to send task assignment email to ${emp.email}`, err);
-      return 'Task assigned, but email not sent';
+      const errMsg = err instanceof Error ? err.message : 'SMTP error';
+      this.logger.error(`Failed to send task assignment email to ${recipientEmail}: ${errMsg}`, err);
+      return {
+        emailSent: false,
+        emailWarning: 'Task assigned, but email not sent',
+      };
     }
   }
 
@@ -301,15 +337,28 @@ export class TasksService {
       include: {
         project: { select: { id: true, code: true, name: true } },
         milestone: { select: { id: true, name: true } },
-        assignedEmployee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, email: true } },
+        assignedEmployee: {
+          select: {
+            id: true,
+            employeeCode: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            user: { select: { email: true } },
+          },
+        },
       },
     });
 
-    const emailWarning = created.assignedEmployeeId
+    const mailResult = created.assignedEmployeeId
       ? await this.sendAssignmentEmail(created, assignerName)
-      : undefined;
+      : { emailSent: false };
 
-    return { ...created, ...(emailWarning ? { emailWarning } : {}) };
+    return {
+      ...created,
+      emailSent: mailResult.emailSent,
+      ...(mailResult.emailWarning ? { emailWarning: mailResult.emailWarning } : {}),
+    };
   }
 
   async update(
@@ -369,7 +418,16 @@ export class TasksService {
       include: {
         project: { select: { id: true, code: true, name: true } },
         milestone: { select: { id: true, name: true } },
-        assignedEmployee: { select: { id: true, employeeCode: true, firstName: true, lastName: true, email: true } },
+        assignedEmployee: {
+          select: {
+            id: true,
+            employeeCode: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            user: { select: { email: true } },
+          },
+        },
       },
     });
 
@@ -389,12 +447,16 @@ export class TasksService {
       });
     }
 
-    const emailWarning =
+    const mailResult =
       assignedChanged && updated.assignedEmployeeId
         ? await this.sendAssignmentEmail(updated, assignerName)
-        : undefined;
+        : { emailSent: false };
 
-    return { ...updated, ...(emailWarning ? { emailWarning } : {}) };
+    return {
+      ...updated,
+      emailSent: mailResult.emailSent,
+      ...(mailResult.emailWarning ? { emailWarning: mailResult.emailWarning } : {}),
+    };
   }
 
   @Cron('0 9 * * *', { timeZone: 'Asia/Kolkata' })
@@ -456,7 +518,7 @@ export class TasksService {
               where: { id: task.id },
               data: { overdueNotifiedAt: null },
             })
-            .catch(() => {});
+            .catch(() => { });
         }
       }
     } catch (error) {
