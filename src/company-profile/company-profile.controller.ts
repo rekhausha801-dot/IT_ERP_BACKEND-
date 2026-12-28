@@ -2,8 +2,8 @@ import { Body, Controller, Get, Headers, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AuthenticatedUser, CurrentUser } from '../common/decorators/current-user.decorator';
-import { Roles } from '../rbac/decorators/roles.decorator';
-import { RolesGuard } from '../rbac/guards/roles.guard';
+import { RequirePermission } from '../rbac/decorators/require-permission.decorator';
+import { PermissionGuard } from '../rbac/guards/permission.guard';
 import { CompanyProfileService } from './company-profile.service';
 import { UpsertCompanyProfileDto } from './dto/company-profile.dto';
 
@@ -24,8 +24,8 @@ export class CompanyProfileController {
   }
 
   @Put()
-  @UseGuards(RolesGuard)
-  @Roles('SUPER_ADMIN')
+  @UseGuards(PermissionGuard)
+  @RequirePermission('settings', 'edit')
   upsertProfile(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: UpsertCompanyProfileDto,

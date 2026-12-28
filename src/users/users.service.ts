@@ -3,23 +3,31 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
+import { createHash, randomBytes } from 'crypto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
+import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateUserDto,
-  ResetUserPasswordDto,
   UpdateUserDto,
 } from './dto/user.dto';
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly mailService: MailService,
+    private readonly configService: ConfigService,
   ) {}
 
   private normalizeRole(name: string): string {
@@ -287,7 +295,6 @@ export class UsersService {
     companyId: string,
     actor: AuthenticatedUser,
     id: string,
-    dto: ResetUserPasswordDto,
     ipAddress?: string | null,
   ) {
     const existing = await this.prisma.user.findFirst({
@@ -300,24 +307,77 @@ export class UsersService {
     if (this.isSuperAdminRole(existing.role) && this.normalizeRole(actor.roleName) !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Only SUPER_ADMIN can reset password for a SUPER_ADMIN user');
     }
+    if (!existing.email) {
+      throw new BadRequestException('User does not have a registered email address');
+    }
 
-    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+    const frontendUrl = this.configService
+      .get<string>('FRONTEND_URL')
+      ?.trim()
+      .replace(/\/+$/, '');
+    if (!frontendUrl) {
+      throw new InternalServerErrorException('FRONTEND_URL is not configured');
+    }
+
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const resetTokenExpiry = new Date(Date.now() + 30 * 60 * 1000);
+
     await this.prisma.user.update({
       where: { id },
-      data: { passwordHash, passwordChangedAt: new Date() },
+      data: { resetToken: tokenHash, resetTokenExpiry },
     });
+
+    const resetLink = `${frontendUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    const fullName = `${existing.firstName || ''} ${existing.lastName || ''}`.trim() || existing.email;
+
+    try {
+      await this.mailService.sendMail({
+        to: existing.email,
+        subject: 'IT ERP – Password Reset Request',
+        fromName: 'IT ERP',
+        text: [
+          `Hello ${fullName},`,
+          '',
+          'An administrator has initiated a password reset for your IT ERP account.',
+          'Open the link below to set a new password (valid for 30 minutes, single use):',
+          resetLink,
+          '',
+          'If you did not expect this email, please contact your administrator.',
+        ].join('\n'),
+        html: `
+          <p>Hello ${fullName},</p>
+          <p>An administrator has initiated a password reset for your IT ERP account.</p>
+          <p>Click the link below to set a new password (this link expires in 30 minutes and can only be used once):</p>
+          <p><a href="${resetLink}">${resetLink}</a></p>
+          <p>If you did not expect this email, please contact your administrator.</p>
+        `,
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'SMTP send failed';
+      this.logger.error(`Failed to send password reset email for user ${existing.id}: ${msg}`);
+      await this.prisma.user
+        .update({
+          where: { id },
+          data: { resetToken: null, resetTokenExpiry: null },
+        })
+        .catch(() => {});
+      throw new BadRequestException(
+        `Failed to send password reset email: ${msg}`,
+      );
+    }
 
     await this.auditLogsService.log({
       companyId,
       userId: actor.id,
       actorName: actor.email,
-      action: 'USER_PASSWORD_RESET',
+      action: 'PASSWORD_RESET_LINK_SENT',
       module: 'User Management',
-      recordId: id,
-      details: `Reset password for user ${existing.email}`,
+      recordId: existing.id,
+      details: `Sent password reset link to ${existing.email}`,
       ipAddress,
     });
 
-    return { message: 'Password reset successfully' };
+    return { message: `Password reset link sent to ${existing.email}` };
   }
 }

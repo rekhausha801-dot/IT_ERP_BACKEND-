@@ -9,6 +9,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'crypto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
+import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ChangePasswordDto,
@@ -27,6 +28,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly auditLogsService: AuditLogsService,
+    private readonly mailService: MailService,
   ) {}
 
   private normalizeRole(roleName: string): string {
@@ -148,9 +150,10 @@ export class AuthService {
       roleName: user.role.name,
     });
 
-    const allowedModules = Array.from(
-      new Set(user.role.rolePermissions.map((rp) => rp.permission.module)),
-    );
+    const rolePermissions = this.buildRolePermissions(user.role.rolePermissions);
+    const allowedModules = rolePermissions
+      .filter((p) => p.view)
+      .map((p) => p.moduleKey);
 
     return {
       ...tokens,
@@ -166,7 +169,51 @@ export class AuthService {
         employeeId: user.employee?.id ?? null,
       },
       allowedModules,
+      rolePermissions,
     };
+  }
+
+  private buildRolePermissions(
+    entries: Array<{ permission: { module: string; action: string } }>,
+  ) {
+    const map = new Map<
+      string,
+      {
+        moduleKey: string;
+        view: boolean;
+        create: boolean;
+        edit: boolean;
+        delete: boolean;
+        approve: boolean;
+        export: boolean;
+      }
+    >();
+    for (const entry of entries) {
+      const mod = entry.permission.module;
+      const act = entry.permission.action as
+        | 'view'
+        | 'create'
+        | 'edit'
+        | 'delete'
+        | 'approve'
+        | 'export';
+      if (!map.has(mod)) {
+        map.set(mod, {
+          moduleKey: mod,
+          view: false,
+          create: false,
+          edit: false,
+          delete: false,
+          approve: false,
+          export: false,
+        });
+      }
+      const item = map.get(mod)!;
+      if (act in item) {
+        item[act] = true;
+      }
+    }
+    return Array.from(map.values());
   }
 
   async refresh(dto: RefreshTokenDto) {
@@ -225,9 +272,10 @@ export class AuthService {
       throw new NotFoundException('User not found');
     }
 
-    const allowedModules = Array.from(
-      new Set(user.role.rolePermissions.map((rp) => rp.permission.module)),
-    );
+    const rolePermissions = this.buildRolePermissions(user.role.rolePermissions);
+    const allowedModules = rolePermissions
+      .filter((p) => p.view)
+      .map((p) => p.moduleKey);
 
     return {
       user: {
@@ -243,6 +291,7 @@ export class AuthService {
       },
       company: user.company,
       allowedModules,
+      rolePermissions,
     };
   }
 
@@ -273,34 +322,71 @@ export class AuthService {
       },
     });
 
-    if (!user) {
-      return { message: 'If the account exists, a reset token has been generated' };
+    if (!user || !user.email) {
+      return {
+        message: 'If the account exists, a password reset link has been sent',
+      };
     }
 
-    const resetToken = randomBytes(32).toString('hex');
-    const resetTokenExpiry = new Date(Date.now() + 60 * 60 * 1000);
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const resetTokenExpiry = new Date(Date.now() + 30 * 60 * 1000);
 
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { resetToken, resetTokenExpiry },
+      data: { resetToken: tokenHash, resetTokenExpiry },
     });
 
+    const frontendUrl = this.configService
+      .get<string>('FRONTEND_URL')
+      ?.trim()
+      .replace(/\/+$/, '');
+    if (frontendUrl) {
+      const resetLink = `${frontendUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      await this.mailService
+        .sendMail({
+          to: user.email,
+          subject: 'IT ERP – Password Reset Request',
+          fromName: 'IT ERP',
+          text: [
+            `Hello ${user.firstName || 'User'},`,
+            '',
+            'You requested a password reset for your IT ERP account.',
+            'Open the link below to set a new password (valid for 30 minutes, single use):',
+            resetLink,
+            '',
+            'If you did not request this, you can safely ignore this email.',
+          ].join('\n'),
+          html: `
+            <p>Hello ${user.firstName || 'User'},</p>
+            <p>You requested a password reset for your IT ERP account. Click the link below to set a new password (valid for 30 minutes):</p>
+            <p><a href="${resetLink}">${resetLink}</a></p>
+            <p>If you did not request this, you can safely ignore this email.</p>
+          `,
+        })
+        .catch(() => {
+          // Do not leak account existence or token details
+        });
+    }
+
     return {
-      message: 'Password reset token generated',
-      resetToken,
+      message: 'If the account exists, a password reset link has been sent',
     };
   }
 
-  async resetPassword(dto: ResetPasswordDto) {
+  async resetPassword(dto: ResetPasswordDto, ipAddress?: string | null) {
+    const tokenHash = createHash('sha256').update(dto.token).digest('hex');
     const user = await this.prisma.user.findFirst({
       where: {
-        resetToken: dto.token,
+        resetToken: tokenHash,
         resetTokenExpiry: { gt: new Date() },
       },
     });
 
     if (!user) {
-      throw new BadRequestException('Invalid or expired reset token');
+      throw new BadRequestException(
+        'This password reset link is invalid, expired, or has already been used.',
+      );
     }
 
     const passwordHash = await bcrypt.hash(dto.newPassword, 10);
@@ -314,7 +400,18 @@ export class AuthService {
       },
     });
 
-    return { message: 'Password has been reset successfully' };
+    await this.auditLogsService.log({
+      companyId: user.companyId,
+      userId: user.id,
+      actorName: user.email,
+      action: 'PASSWORD_RESET_COMPLETED',
+      module: 'Authentication',
+      recordId: user.id,
+      details: `Password reset completed via email link for ${user.email}`,
+      ipAddress,
+    });
+
+    return { message: 'Password has been reset successfully. Please log in with your new password.' };
   }
 
   async setPassword(dto: SetPasswordDto) {

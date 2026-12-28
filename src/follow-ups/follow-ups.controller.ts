@@ -14,6 +14,8 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
+import { Roles } from '../rbac/decorators/roles.decorator';
+import { RolesGuard } from '../rbac/guards/roles.guard';
 import {
   CreateCommunicationDto,
   CreateFollowUpDto,
@@ -24,7 +26,8 @@ import { FollowUpsService } from './follow-ups.service';
 
 @ApiTags('Follow-ups')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGER', 'CLIENT_RELATIONSHIP_MANAGER')
 @Controller('follow-ups')
 export class FollowUpsController {
   constructor(private readonly followUpsService: FollowUpsService) {}

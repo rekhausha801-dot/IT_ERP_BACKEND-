@@ -61,20 +61,70 @@ export class ProjectsService {
     }
 
     if (managerId) {
-      const [user, emp] = await Promise.all([
-        this.prisma.user.findFirst({
-          where: { id: managerId, companyId, isActive: true },
-        }),
-        this.prisma.employee.findFirst({
-          where: { userId: managerId, companyId, isActive: true },
-        }),
-      ]);
-      if (!user || !emp) {
+      const user = await this.prisma.user.findFirst({
+        where: { id: managerId, companyId, isActive: true },
+        select: { id: true },
+      });
+      if (!user) {
         throw new BadRequestException(
-          'Project manager must be an active employee with a linked user in your company',
+          'Project manager must be an active user in your company',
         );
       }
     }
+  }
+
+  async getManagers(companyId: string): Promise<Array<{ id: string; name: string }>> {
+    const users = await this.prisma.user.findMany({
+      where: {
+        companyId,
+        isActive: true,
+        role: {
+          name: {
+            in: ['PROJECT_MANAGER', 'Project Manager', 'project_manager'],
+            mode: 'insensitive',
+          },
+        },
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+      },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+
+    return users.map((u) => ({
+      id: u.id,
+      name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email,
+    }));
+  }
+
+  private readonly projectMembersInclude = {
+    select: {
+      employeeId: true,
+      employee: {
+        select: {
+          id: true,
+          employeeCode: true,
+          firstName: true,
+          lastName: true,
+        },
+      },
+    },
+  };
+
+  private async validateMemberIds(companyId: string, memberIds?: string[]): Promise<string[]> {
+    const uniqueIds = Array.from(new Set((memberIds || []).filter(Boolean)));
+    if (uniqueIds.length === 0) return [];
+    const found = await this.prisma.employee.findMany({
+      where: { id: { in: uniqueIds }, companyId },
+      select: { id: true },
+    });
+    if (found.length !== uniqueIds.length) {
+      throw new BadRequestException('One or more selected team members do not belong to your company');
+    }
+    return uniqueIds;
   }
 
   async findAll(companyId: string, query: ProjectQueryDto) {
@@ -112,6 +162,7 @@ export class ProjectsService {
           client: { select: { id: true, code: true, name: true } },
           manager: { select: { id: true, firstName: true, lastName: true, email: true } },
           sourceEnquiry: { select: { id: true, code: true } },
+          projectMembers: this.projectMembersInclude,
         },
         orderBy: { createdAt: 'desc' },
       }),
@@ -131,6 +182,7 @@ export class ProjectsService {
         client: { select: { id: true, code: true, name: true, email: true, phone: true } },
         manager: { select: { id: true, firstName: true, lastName: true, email: true } },
         sourceEnquiry: { select: { id: true, code: true, subject: true } },
+        projectMembers: this.projectMembersInclude,
       },
     });
     if (!project) throw new NotFoundException('Project not found');
@@ -139,6 +191,7 @@ export class ProjectsService {
 
   async create(companyId: string, dto: CreateProjectDto) {
     await this.validateClientAndManager(companyId, dto.clientId, dto.managerId);
+    const validMemberIds = await this.validateMemberIds(companyId, dto.memberIds);
 
     if (dto.enquiryId) {
       const enquiry = await this.prisma.enquiry.findFirst({
@@ -187,21 +240,51 @@ export class ProjectsService {
               code: nextCode,
               clientId: dto.clientId,
               managerId: dto.managerId ?? null,
+              teamLeaderId: dto.teamLeaderId ?? null,
+              assignedTeam: dto.assignedTeam?.trim() || null,
               name: dto.name.trim(),
-              description: dto.description ?? null,
+              description: dto.description?.trim() || null,
               status: dto.status ?? 'Active',
               priority: dto.priority ?? 'Medium',
+              projectType: dto.projectType?.trim() || null,
+              category: dto.category?.trim() || null,
               projectValue: dto.projectValue ?? null,
+              advanceAmount: dto.advanceAmount ?? null,
               paymentStatus: dto.paymentStatus ?? 'Pending',
+              paymentTerms: dto.paymentTerms?.trim() || null,
+              paymentNotes: dto.paymentNotes?.trim() || null,
+              objectives: dto.objectives?.trim() || null,
+              scope: dto.scope?.trim() || null,
+              techStack: Array.isArray(dto.techStack)
+                ? dto.techStack.map((s) => String(s).trim()).filter(Boolean)
+                : [],
+              requiredSkills: Array.isArray(dto.requiredSkills)
+                ? dto.requiredSkills.map((s) => String(s).trim()).filter(Boolean)
+                : [],
               startDate: dto.startDate ? new Date(`${dto.startDate}T00:00:00.000Z`) : null,
               deadline: dto.deadline ? new Date(`${dto.deadline}T00:00:00.000Z`) : null,
+              deliverables: Array.isArray(dto.deliverables)
+                ? dto.deliverables.map((d) => String(d).trim()).filter(Boolean)
+                : [],
               isActive: (dto.status ?? 'Active') !== 'Archived',
             },
             include: {
               client: { select: { id: true, code: true, name: true } },
               manager: { select: { id: true, firstName: true, lastName: true } },
+              projectMembers: this.projectMembersInclude,
             },
           });
+
+          if (validMemberIds.length > 0) {
+            await tx.projectMember.createMany({
+              data: validMemberIds.map((employeeId) => ({
+                companyId,
+                projectId: project.id,
+                employeeId,
+              })),
+              skipDuplicates: true,
+            });
+          }
 
           if (dto.enquiryId) {
             await tx.enquiry.update({
@@ -243,30 +326,76 @@ export class ProjectsService {
   async update(companyId: string, id: string, dto: UpdateProjectDto) {
     const existing = await this.findOne(companyId, id);
     await this.validateClientAndManager(companyId, dto.clientId, dto.managerId);
+    const validMemberIds =
+      dto.memberIds !== undefined
+        ? await this.validateMemberIds(companyId, dto.memberIds)
+        : undefined;
 
-    const updated = await this.prisma.project.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.clientId !== undefined ? { clientId: dto.clientId } : {}),
-        ...(dto.managerId !== undefined ? { managerId: dto.managerId } : {}),
-        ...(dto.description !== undefined ? { description: dto.description } : {}),
-        ...(dto.status !== undefined
-          ? { status: dto.status, isActive: dto.status !== 'Archived' }
-          : {}),
-        ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
-        ...(dto.projectValue !== undefined ? { projectValue: dto.projectValue } : {}),
-        ...(dto.startDate !== undefined
-          ? { startDate: dto.startDate ? new Date(`${dto.startDate}T00:00:00.000Z`) : null }
-          : {}),
-        ...(dto.deadline !== undefined
-          ? { deadline: dto.deadline ? new Date(`${dto.deadline}T00:00:00.000Z`) : null }
-          : {}),
-      },
-      include: {
-        client: { select: { id: true, code: true, name: true } },
-        manager: { select: { id: true, firstName: true, lastName: true } },
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (validMemberIds !== undefined) {
+        await tx.projectMember.deleteMany({
+          where: {
+            companyId,
+            projectId: id,
+            ...(validMemberIds.length > 0 ? { employeeId: { notIn: validMemberIds } } : {}),
+          },
+        });
+        if (validMemberIds.length > 0) {
+          await tx.projectMember.createMany({
+            data: validMemberIds.map((employeeId) => ({
+              companyId,
+              projectId: id,
+              employeeId,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
+
+      return tx.project.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+          ...(dto.clientId !== undefined ? { clientId: dto.clientId } : {}),
+          ...(dto.managerId !== undefined ? { managerId: dto.managerId || null } : {}),
+          ...(dto.teamLeaderId !== undefined ? { teamLeaderId: dto.teamLeaderId || null } : {}),
+          ...(dto.assignedTeam !== undefined ? { assignedTeam: dto.assignedTeam?.trim() || null } : {}),
+          ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+          ...(dto.status !== undefined
+            ? { status: dto.status, isActive: dto.status !== 'Archived' }
+            : {}),
+          ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+          ...(dto.projectType !== undefined ? { projectType: dto.projectType?.trim() || null } : {}),
+          ...(dto.category !== undefined ? { category: dto.category?.trim() || null } : {}),
+          ...(dto.projectValue !== undefined ? { projectValue: dto.projectValue } : {}),
+          ...(dto.advanceAmount !== undefined ? { advanceAmount: dto.advanceAmount ?? null } : {}),
+          ...(dto.paymentStatus !== undefined ? { paymentStatus: dto.paymentStatus } : {}),
+          ...(dto.paymentTerms !== undefined ? { paymentTerms: dto.paymentTerms?.trim() || null } : {}),
+          ...(dto.paymentNotes !== undefined ? { paymentNotes: dto.paymentNotes?.trim() || null } : {}),
+          ...(dto.objectives !== undefined ? { objectives: dto.objectives?.trim() || null } : {}),
+          ...(dto.scope !== undefined ? { scope: dto.scope?.trim() || null } : {}),
+          ...(dto.techStack !== undefined
+            ? { techStack: dto.techStack.map((s) => String(s).trim()).filter(Boolean) }
+            : {}),
+          ...(dto.requiredSkills !== undefined
+            ? { requiredSkills: dto.requiredSkills.map((s) => String(s).trim()).filter(Boolean) }
+            : {}),
+          ...(dto.startDate !== undefined
+            ? { startDate: dto.startDate ? new Date(`${dto.startDate}T00:00:00.000Z`) : null }
+            : {}),
+          ...(dto.deadline !== undefined
+            ? { deadline: dto.deadline ? new Date(`${dto.deadline}T00:00:00.000Z`) : null }
+            : {}),
+          ...(dto.deliverables !== undefined
+            ? { deliverables: dto.deliverables.map((d) => String(d).trim()).filter(Boolean) }
+            : {}),
+        },
+        include: {
+          client: { select: { id: true, code: true, name: true } },
+          manager: { select: { id: true, firstName: true, lastName: true } },
+          projectMembers: this.projectMembersInclude,
+        },
+      });
     });
 
     if (dto.managerId && dto.managerId !== existing.managerId) {

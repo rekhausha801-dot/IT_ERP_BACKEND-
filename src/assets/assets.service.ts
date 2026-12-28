@@ -498,6 +498,13 @@ export class AssetsService {
       code: row.assignmentCode,
       assetId: row.assetId,
       assetCode: row.asset?.assetCode ?? '—',
+      assetTitle: row.asset?.title ?? '—',
+      serialNumber: row.asset?.serialNumber ?? '—',
+      assetCategory: row.asset?.assetType ?? 'Hardware',
+      assetKind: 'Hardware' as const,
+      warrantyEndDate: row.asset?.warrantyEndDate
+        ? row.asset.warrantyEndDate.toISOString().slice(0, 10)
+        : null,
       title: row.asset
         ? `${row.asset.assetCode} — ${row.asset.title}`
         : '—',
@@ -568,25 +575,80 @@ export class AssetsService {
   }
 
   async listMyAssignments(companyId: string, userId: string) {
-    const rows = await this.prisma.assetAssignment.findMany({
-      where: {
-        companyId,
-        employee: { userId },
-      },
-      include: {
-        asset: { select: { assetCode: true, title: true, assetValue: true } },
-        employee: {
-          select: {
-            employeeCode: true,
-            firstName: true,
-            lastName: true,
-            department: { select: { name: true } },
+    const [rows, employee] = await Promise.all([
+      this.prisma.assetAssignment.findMany({
+        where: {
+          companyId,
+          employee: { userId },
+        },
+        include: {
+          asset: {
+            select: {
+              assetCode: true,
+              title: true,
+              serialNumber: true,
+              assetType: true,
+              warrantyEndDate: true,
+              assetValue: true,
+            },
+          },
+          employee: {
+            select: {
+              employeeCode: true,
+              firstName: true,
+              lastName: true,
+              department: { select: { name: true } },
+            },
           },
         },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.employee.findFirst({
+        where: { companyId, userId },
+        select: {
+          id: true,
+          employeeCode: true,
+          email: true,
+        },
+      }),
+    ]);
+
+    const hardwareItems = rows.map((r) => this.mapAssignment(r));
+
+    if (!employee) {
+      return hardwareItems;
+    }
+
+    const ownerMatches = [employee.employeeCode, employee.email]
+      .map((v) => v?.trim())
+      .filter((v): v is string => Boolean(v));
+
+    if (ownerMatches.length === 0) {
+      return hardwareItems;
+    }
+
+    const softwareRows = await this.prisma.softwareLicense.findMany({
+      where: {
+        companyId,
+        status: { not: 'Retired' },
+        OR: ownerMatches.map((val) => ({
+          owner: { equals: val, mode: 'insensitive' as const },
+        })),
       },
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map((r) => this.mapAssignment(r));
+
+    const softwareItems = softwareRows.map((sw) => ({
+      ...this.mapSoftware(sw),
+      assetCode: sw.licenseCode,
+      assetTitle: sw.title,
+      serialNumber: sw.licenseCode,
+      assetCategory: sw.licenseType,
+      assetKind: 'Software' as const,
+      warrantyEndDate: sw.renewalDate.toISOString().slice(0, 10),
+    }));
+
+    return [...hardwareItems, ...softwareItems];
   }
 
   async createAssignment(

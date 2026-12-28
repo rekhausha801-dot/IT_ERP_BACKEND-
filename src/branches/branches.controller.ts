@@ -12,6 +12,8 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../rbac/decorators/roles.decorator';
+import { RolesGuard } from '../rbac/guards/roles.guard';
 import { BranchesService } from './branches.service';
 import { BranchQueryDto, CreateBranchDto, UpdateBranchDto } from './dto/branch.dto';
 
@@ -44,6 +46,8 @@ export class BranchesController {
   }
 
   @Post()
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN')
   create(
     @CurrentUser('companyId') companyId: string,
     @Body() dto: CreateBranchDto,
@@ -52,6 +56,8 @@ export class BranchesController {
   }
 
   @Patch(':id')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN')
   update(
     @CurrentUser('companyId') companyId: string,
     @Param('id') id: string,
@@ -61,6 +67,8 @@ export class BranchesController {
   }
 
   @Delete(':id')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN')
   remove(
     @CurrentUser('companyId') companyId: string,
     @Param('id') id: string,

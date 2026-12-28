@@ -21,7 +21,6 @@ import { RolesGuard } from '../rbac/guards/roles.guard';
 import {
   AssignUserRoleDto,
   CreateUserDto,
-  ResetUserPasswordDto,
   UpdateUserDto,
   UpdateUserStatusDto,
 } from './dto/user.dto';
@@ -89,9 +88,8 @@ export class UsersController {
   resetPassword(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
-    @Body() dto: ResetUserPasswordDto,
     @Req() req: Request,
   ) {
-    return this.usersService.resetPassword(user.companyId, user, id, dto, extractClientIp(req));
+    return this.usersService.resetPassword(user.companyId, user, id, extractClientIp(req));
   }
 }

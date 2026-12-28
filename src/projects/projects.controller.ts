@@ -11,6 +11,8 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { Roles } from '../rbac/decorators/roles.decorator';
+import { RolesGuard } from '../rbac/guards/roles.guard';
 import {
   CreateProjectDto,
   ProjectQueryDto,
@@ -31,6 +33,13 @@ export class ProjectsController {
     @Query() query: ProjectQueryDto,
   ) {
     return this.projectsService.findAll(companyId, query);
+  }
+
+  @Get('managers')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGER', 'CLIENT_RELATIONSHIP_MANAGER')
+  getManagers(@CurrentUser('companyId') companyId: string) {
+    return this.projectsService.getManagers(companyId);
   }
 
   @Get(':projectId/members')
