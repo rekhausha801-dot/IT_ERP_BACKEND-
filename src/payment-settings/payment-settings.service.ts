@@ -42,17 +42,22 @@ export class PaymentSettingsService {
     const key = this.getEncryptionKey();
     const parts = encrypted.split(':');
     if (parts.length !== 3) {
-      throw new InternalServerErrorException('Corrupted encrypted account number');
+      return '';
     }
-    const iv = Buffer.from(parts[0], 'hex');
-    const authTag = Buffer.from(parts[1], 'hex');
-    const decipher = createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAuthTag(authTag);
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(parts[2], 'hex')),
-      decipher.final(),
-    ]).toString('utf8');
-    return `****${decrypted.slice(-4)}`;
+    try {
+      const iv = Buffer.from(parts[0], 'hex');
+      const authTag = Buffer.from(parts[1], 'hex');
+      const decipher = createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(authTag);
+      const decrypted = Buffer.concat([
+        decipher.update(Buffer.from(parts[2], 'hex')),
+        decipher.final(),
+      ]).toString('utf8');
+      return decrypted ? `****${decrypted.slice(-4)}` : '';
+    } catch {
+      // Key rotated or ciphertext unreadable with current key; force re-entry on next save
+      return '';
+    }
   }
 
   private mapResponse(record: {
@@ -121,10 +126,10 @@ export class PaymentSettingsService {
       accountNumberEncrypted = this.encryptAccountNumber(submittedAccount);
     } else {
       const currentMask = this.decryptAndMask(existing.accountNumberEncrypted);
-      if (!submittedAccount || submittedAccount === currentMask) {
+      if (currentMask && (!submittedAccount || submittedAccount === currentMask)) {
         accountNumberEncrypted = existing.accountNumberEncrypted;
-      } else if (submittedAccount.includes('*')) {
-        throw new BadRequestException('Invalid masked account number');
+      } else if (!submittedAccount || submittedAccount.includes('*')) {
+        throw new BadRequestException('A valid bank account number is required');
       } else {
         if (!/^[0-9]{6,22}$/.test(submittedAccount)) {
           throw new BadRequestException('Account number must be 6 to 22 digits');

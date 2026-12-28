@@ -785,11 +785,20 @@ export class AssetsService {
       ({ searchText: _, ...rest }) => rest,
     );
 
+    const todayPlus30Date = new Date(
+      toUtcDate(getTodayYmd())!.getTime() + 30 * 86_400_000,
+    );
+    const todayPlus30 = todayPlus30Date.toISOString().slice(0, 10);
+
     const summary = {
       totalRecords: items.length,
       healthyCount: items.filter((i) => i.status === 'Completed').length,
       attentionCount: items.filter(
-        (i) => i.status === 'Scheduled' || i.status === 'In Progress',
+        (i) =>
+          i.status !== 'Completed' &&
+          i.status !== 'Cancelled' &&
+          Boolean(i.dueDate) &&
+          i.dueDate <= todayPlus30,
       ).length,
       totalValue: Number(
         items

@@ -83,13 +83,22 @@ export class ClientInvoicesService {
     };
   }
 
-  async getDefaults(companyId: string): Promise<{ paymentTermsDays: number }> {
-    const paymentSettings = await this.prisma.paymentSettings.findUnique({
-      where: { companyId },
-      select: { paymentTermsDays: true },
-    });
+  async getDefaults(
+    companyId: string,
+  ): Promise<{ paymentTermsDays: number; defaultGstRate: number }> {
+    const [paymentSettings, taxSettings] = await Promise.all([
+      this.prisma.paymentSettings.findUnique({
+        where: { companyId },
+        select: { paymentTermsDays: true },
+      }),
+      this.prisma.taxSettings.findUnique({
+        where: { companyId },
+        select: { gstRate: true },
+      }),
+    ]);
     return {
       paymentTermsDays: paymentSettings?.paymentTermsDays ?? 30,
+      defaultGstRate: taxSettings ? Number(taxSettings.gstRate) : 18,
     };
   }
 
@@ -116,13 +125,33 @@ export class ClientInvoicesService {
       }
     }
 
-    const subtotal = Number(dto.subtotal);
-    const taxAmount = Number(dto.taxAmount ?? 0);
+    const subtotal = Number(Number(dto.subtotal).toFixed(2));
     if (subtotal <= 0) {
       throw new BadRequestException('Subtotal must be greater than zero');
     }
-    if (taxAmount < 0) {
-      throw new BadRequestException('Tax amount cannot be negative');
+
+    let effectiveGstRate: number;
+    if (dto.gstRate !== undefined) {
+      effectiveGstRate = Number(dto.gstRate);
+    } else {
+      const taxSettings = await this.prisma.taxSettings.findUnique({
+        where: { companyId },
+        select: { gstRate: true },
+      });
+      effectiveGstRate = taxSettings ? Number(taxSettings.gstRate) : 18;
+    }
+    if (!Number.isFinite(effectiveGstRate) || effectiveGstRate < 0 || effectiveGstRate > 40) {
+      throw new BadRequestException('GST % must be between 0 and 40');
+    }
+
+    const taxAmount = Number(((subtotal * effectiveGstRate) / 100).toFixed(2));
+    if (
+      dto.taxAmount !== undefined &&
+      Math.abs(Number(dto.taxAmount) - taxAmount) > 0.02
+    ) {
+      throw new BadRequestException(
+        `Tax amount (${dto.taxAmount}) does not match Subtotal × ${effectiveGstRate}% (${taxAmount})`,
+      );
     }
     const totalAmount = Number((subtotal + taxAmount).toFixed(2));
 

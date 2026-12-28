@@ -38,7 +38,15 @@ export class AssetsController {
 
   // Employee self-service: view only assets assigned to the logged-in employee
   @Get('my-assignments')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'EMPLOYEE', 'TEAM_LEAD')
+  @Roles(
+    'SUPER_ADMIN',
+    'ADMIN',
+    'FINANCE',
+    'HR_MANAGER',
+    'PROJECT_MANAGER',
+    'EMPLOYEE',
+    'TEAM_LEAD',
+  )
   listMyAssignments(@CurrentUser() user: AuthenticatedUser) {
     return this.assetsService.listMyAssignments(user.companyId, user.id);
   }
@@ -51,7 +59,7 @@ export class AssetsController {
   }
 
   @Get('hardware')
-  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'FINANCE')
   listHardware(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryAssetsDto,
@@ -89,7 +97,7 @@ export class AssetsController {
 
   // Software Licenses
   @Get('software')
-  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'FINANCE')
   listSoftware(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryAssetsDto,
@@ -98,7 +106,7 @@ export class AssetsController {
   }
 
   @Get('software/:id')
-  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'FINANCE')
   findOneSoftware(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
@@ -136,7 +144,7 @@ export class AssetsController {
 
   // Asset Assignments
   @Get('assignments')
-  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'FINANCE')
   listAssignments(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryAssetsDto,
@@ -169,7 +177,7 @@ export class AssetsController {
 
   // Asset Maintenance
   @Get('maintenance')
-  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'FINANCE')
   listMaintenance(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: QueryAssetsDto,
@@ -178,7 +186,7 @@ export class AssetsController {
   }
 
   @Post('maintenance')
-  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'FINANCE')
   createMaintenance(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateAssetMaintenanceDto,
@@ -187,7 +195,7 @@ export class AssetsController {
   }
 
   @Patch('maintenance/:id')
-  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'FINANCE')
   updateMaintenance(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
