@@ -42,6 +42,8 @@ import { NotificationSettingsModule } from './notification-settings/notification
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { ExpenseClaimsModule } from './expense-claims/expense-claims.module';
 import { FinancialReportsModule } from './financial-reports/financial-reports.module';
+import { PerformanceModule } from './performance/performance.module';
+import { ReportsModule } from './reports/reports.module';
 
 @Module({
   imports: [
@@ -90,6 +92,8 @@ import { FinancialReportsModule } from './financial-reports/financial-reports.mo
     AuditLogsModule,
     ExpenseClaimsModule,
     FinancialReportsModule,
+    PerformanceModule,
+    ReportsModule,
   ],
 })
 export class AppModule { }

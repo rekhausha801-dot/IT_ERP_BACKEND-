@@ -10,7 +10,10 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { CurrentUser } from '../common/decorators/current-user.decorator';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../common/decorators/current-user.decorator';
 import { Roles } from '../rbac/decorators/roles.decorator';
 import { RolesGuard } from '../rbac/guards/roles.guard';
 import {
@@ -29,10 +32,10 @@ export class ProjectsController {
 
   @Get()
   findAll(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Query() query: ProjectQueryDto,
   ) {
-    return this.projectsService.findAll(companyId, query);
+    return this.projectsService.findAll(user.companyId, query, user);
   }
 
   @Get('managers')
@@ -44,18 +47,18 @@ export class ProjectsController {
 
   @Get(':projectId/members')
   getMembers(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
   ) {
-    return this.projectsService.getMembers(companyId, projectId);
+    return this.projectsService.getMembers(user.companyId, projectId, user);
   }
 
   @Get(':id')
   findOne(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
   ) {
-    return this.projectsService.findOne(companyId, id);
+    return this.projectsService.findOne(user.companyId, id, user);
   }
 
   @Post()
@@ -68,35 +71,35 @@ export class ProjectsController {
 
   @Patch(':id')
   update(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body() dto: UpdateProjectDto,
   ) {
-    return this.projectsService.update(companyId, id, dto);
+    return this.projectsService.update(user.companyId, id, dto, user);
   }
 
   @Patch(':id/status')
   updateStatus(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body('status') status: string,
   ) {
-    return this.projectsService.updateStatus(companyId, id, status);
+    return this.projectsService.updateStatus(user.companyId, id, status, user);
   }
 
   @Patch(':id/archive')
   archive(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
   ) {
-    return this.projectsService.archive(companyId, id);
+    return this.projectsService.archive(user.companyId, id, user);
   }
 
   @Patch(':id/restore')
   restore(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
   ) {
-    return this.projectsService.restore(companyId, id);
+    return this.projectsService.restore(user.companyId, id, user);
   }
 }
