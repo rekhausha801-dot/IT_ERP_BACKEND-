@@ -70,11 +70,14 @@ export class AttendanceAlertsService {
     );
   }
 
-  async getAlerts(companyId: string) {
+  async getAlerts(companyId: string, limit = 50, offset = 0) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    const safeOffset = Math.max(Number(offset) || 0, 0);
     return this.prisma.attendanceAlert.findMany({
       where: { companyId },
       orderBy: { timestamp: 'desc' },
-      take: 50,
+      take: safeLimit,
+      skip: safeOffset,
     });
   }
 

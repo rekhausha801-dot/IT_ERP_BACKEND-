@@ -71,11 +71,17 @@ export class AttendanceController {
   }
 
   @Get('alerts')
-  getAlerts(@CurrentUser() user: any) {
+  getAlerts(
+    @CurrentUser() user: any,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
     if (!this.isHrOrAdmin(user)) {
       return [];
     }
-    return this.alertsService.getAlerts(user.companyId);
+    const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
+    const safeOffset = Math.max(Number(offset) || 0, 0);
+    return this.alertsService.getAlerts(user.companyId, safeLimit, safeOffset);
   }
 
   @Patch('alerts/read-all')

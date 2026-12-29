@@ -248,7 +248,7 @@ export function calculatePayrollCanonical(input: CanonicalPayrollInput) {
       : null;
   const advStarted = !advStartMonth || !monthStart || monthStart.getTime() >= advStartMonth.getTime();
 
-  const advanceDeduction =
+  const rawAdvanceDeduction =
     advAmt > 0 && advBalBefore > 0 && advStarted
       ? input.advanceThisMonthDeduction !== undefined && input.advanceThisMonthDeduction !== null
         ? Math.min(advBalBefore, Math.max(0, Math.round(Number(input.advanceThisMonthDeduction))))
@@ -259,11 +259,18 @@ export function calculatePayrollCanonical(input: CanonicalPayrollInput) {
   const monthlySalary = Math.round(Number(input.monthlySalary || 0));
   const totalDays = Number(input.totalDays || 31);
   const lopDeduction =
-    lopDays > 0 && monthlySalary > 0 && totalDays > 0
-      ? Math.round((monthlySalary * lopDays) / totalDays)
-      : Math.round(Number(input.lopDeduction || 0));
+    earnedSalary <= 0
+      ? 0
+      : lopDays > 0 && monthlySalary > 0 && totalDays > 0
+        ? Math.round((monthlySalary * lopDays) / totalDays)
+        : Math.round(Number(input.lopDeduction || 0));
 
   const grossSalary = earnedSalary + bonus + overtimePay;
+  const availableForAdvance = Math.max(
+    0,
+    grossSalary - (pfDeduction + esiDeduction + lopDeduction + otherDeductions) + otherExpenses,
+  );
+  const advanceDeduction = Math.min(rawAdvanceDeduction, availableForAdvance);
   const totalDeductions = pfDeduction + esiDeduction + lopDeduction + otherDeductions + advanceDeduction;
   const netPayable = Math.max(0, grossSalary - totalDeductions + otherExpenses);
   const advanceBalanceAfter = Math.max(0, advBalBefore - advanceDeduction);
@@ -423,7 +430,7 @@ export function computeMonthlyPreview(params: {
   masterHra: number;
   masterAllowances?: number;
   annualCtc?: number | null;
-  attendances: Array<{ date: Date; status: string; overtime?: number | null }>;
+  attendances: Array<{ date: Date; status: string; overtime?: number | null; checkIn?: Date | string | null; checkOut?: Date | string | null }>;
   approvedLeaves: Array<{ startDate: Date; endDate: Date; durationType?: string | null; days?: number | null; leaveType?: string | null }>;
   holidayDates: Set<string>;
   paidLeaveBalance?: number | null;
@@ -476,6 +483,11 @@ export function computeMonthlyPreview(params: {
     const dayStart = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
     if (dayStart < params.monthStart.getTime() || dayStart > params.monthEnd.getTime()) continue;
     if (joinTime !== null && dayStart < joinTime) continue;
+    const hasCheckInOnly = Boolean((a as any).checkIn) && !(a as any).checkOut;
+    if (hasCheckInOnly) {
+      otHours += Number(a.overtime || 0);
+      continue;
+    }
     attendedKeys.add(toUtcKey(dt));
     const st = String(a.status || '').toUpperCase();
     if (st === 'PRESENT' || st === 'LATE' || st === 'WORKED_ON_HOLIDAY') presentDays += 1;
@@ -559,7 +571,9 @@ export function computeMonthlyPreview(params: {
   const isFutureMonth = params.monthStart.getTime() > todayStart;
   const lopDays = isFutureMonth ? 0 : absentDays + halfDays * 0.5 + unpaidLeaveDays;
   const leaveTakenDays = isFutureMonth ? 0 : paidLeaveDays + lopDays;
-  const payableDays = isFutureMonth ? 0 : Math.max(0, eligibleDays - lopDays);
+  const payableDays = isFutureMonth
+    ? 0
+    : Math.max(0, eligibleDays - lopDays - unmarkedDays - upcomingDays);
   const paidDays = payableDays;
   const attendanceClosed = !isFutureMonth && upcomingDays === 0 && unmarkedDays === 0;
   const isProvisional = !attendanceClosed;
@@ -569,7 +583,7 @@ export function computeMonthlyPreview(params: {
 
   const masterAllowances = Number(params.masterAllowances || 0);
   const monthlySalary = params.masterBasic + params.masterHra + masterAllowances;
-  const lopAmount = totalDays > 0 && lopDays > 0 ? Math.round((monthlySalary * lopDays) / totalDays) : 0;
+  const lopAmount = payableDays <= 0 ? 0 : totalDays > 0 && lopDays > 0 ? Math.round((monthlySalary * lopDays) / totalDays) : 0;
   const unmarkedLopPreview = totalDays > 0 && unmarkedDays > 0 ? Math.round((monthlySalary * unmarkedDays) / totalDays) : 0;
   const preJoiningReduction = totalDays > 0 && preJoiningDays > 0 ? Math.round((monthlySalary * preJoiningDays) / totalDays) : 0;
 
@@ -987,7 +1001,7 @@ export class PayrollService implements OnModuleInit {
                 employeeId: { in: empIds },
                 date: { gte: minStart, lte: maxEnd },
               },
-              select: { employeeId: true, date: true, status: true, overtime: true },
+              select: { employeeId: true, date: true, status: true, overtime: true, checkIn: true, checkOut: true },
             }),
             this.prisma.leaveRequest.findMany({
               where: {
@@ -1104,8 +1118,55 @@ export class PayrollService implements OnModuleInit {
           })
         : null;
 
+      const isDraftRow = r.status === 'Draft' || r.status === 'Not started';
+      const manualMeta = parseManualOverride(r.reason);
+      const draftEarned = isDraftRow && preview && manualMeta?.earnedSalary === undefined ? preview.earnedSalary : Number(r.basicSalary ?? 0);
+      const draftPf = isDraftRow && preview && manualMeta?.pfDeduction === undefined ? preview.pfDeduction : Number(r.pfDeduction ?? 0);
+      const draftEsi = isDraftRow && preview && manualMeta?.esiDeduction === undefined ? preview.esiDeduction : Number(r.esiDeduction ?? 0);
+      const draftLopInput = isDraftRow && preview && manualMeta?.lopAmount === undefined ? preview.lopAmount : Number(r.lopDeduction ?? 0);
+
+      const canonicalDraft = isDraftRow && preview
+        ? calculatePayrollCanonical({
+            earnedSalary: draftEarned,
+            monthlySalary: (masterBasicSalary || 0) + (masterHra || 0),
+            totalDays: preview.workingDays,
+            lopDays: preview.lopDays,
+            lopDeduction: draftLopInput,
+            bonus: Number(r.bonus || 0),
+            overtimePay: Number(r.overtimePay || 0),
+            pfDeduction: draftPf,
+            esiDeduction: draftEsi,
+            otherDeductions: Number(r.otherDeductions || 0),
+            otherExpenses: Number(r.otherExpenses || 0),
+            advanceAmount: Number((r as any).advanceAmount || 0),
+            advanceTotalPaid: Number((r as any).advanceTotalPaid || 0),
+            advanceMonthlyDeduction: Number((r as any).advanceMonthlyDeduction || 0),
+            advanceStartDate: (r as any).advanceStartDate || null,
+            advanceThisMonthDeduction: (r as any).advanceThisMonthDeduction ?? null,
+            month: r.month,
+          })
+        : null;
+
       return {
         ...r,
+        ...(isDraftRow && preview && canonicalDraft
+          ? {
+              paidDays: preview.paidDays,
+              payableDays: preview.paidDays,
+              workingDays: preview.workingDays,
+              basicSalary: canonicalDraft.earnedSalary,
+              earnedSalary: canonicalDraft.earnedSalary,
+              pfDeduction: canonicalDraft.pfDeduction,
+              esiDeduction: canonicalDraft.esiDeduction,
+              lopDeduction: canonicalDraft.lopDeduction,
+              advanceDeduction: canonicalDraft.advanceDeduction,
+              advanceBalanceAfter: canonicalDraft.advanceBalanceAfter,
+              advanceStatus: canonicalDraft.advanceStatus,
+              grossSalary: canonicalDraft.grossSalary,
+              totalDeductions: canonicalDraft.totalDeductions,
+              netPayable: canonicalDraft.netPayable,
+            }
+          : {}),
         empId: emp?.employeeCode || r.employeeId,
         name: meta.name,
         designation: emp?.designation?.name || null,
@@ -1127,11 +1188,13 @@ export class PayrollService implements OnModuleInit {
         preJoiningReduction: preview ? preview.preJoiningReduction : 0,
         monthlySalary: (masterBasicSalary || 0) + (masterHra || 0) + Number(r.allowances || 0),
         lopAmount: (() => {
+          if (canonicalDraft) return canonicalDraft.lopDeduction;
           const mo = parseManualOverride(r.reason);
           if (mo?.lopAmount) return mo.lopAmount.edited;
           return preview ? preview.lopAmount : Number(r.lopDeduction || 0);
         })(),
         earnedSalary: (() => {
+          if (canonicalDraft) return canonicalDraft.earnedSalary;
           const mo = parseManualOverride(r.reason);
           if (mo?.earnedSalary) return mo.earnedSalary.edited;
           return Number(r.basicSalary || 0) + Number(r.hra || 0) + Number(r.allowances || 0);
@@ -1142,7 +1205,7 @@ export class PayrollService implements OnModuleInit {
         otherExpenses: Number(r.otherExpenses || 0),
         expenseNote: r.expenseNote || null,
         payDate: r.payDate ? new Date(r.payDate).toISOString().slice(0, 10) : null,
-        advanceDeduction: Number(r.advanceDeduction || 0),
+        advanceDeduction: canonicalDraft ? canonicalDraft.advanceDeduction : Number(r.advanceDeduction || 0),
         ...(() => {
           const adv = advanceByEmp.get(r.employeeId);
           if (!adv) {
@@ -1407,7 +1470,7 @@ export class PayrollService implements OnModuleInit {
         ? await Promise.all([
             this.prisma.attendance.findMany({
               where: { companyId, employeeId: { in: empIds }, date: { gte: monthStart, lte: monthEnd } },
-              select: { employeeId: true, date: true, status: true, overtime: true },
+              select: { employeeId: true, date: true, status: true, overtime: true, checkIn: true, checkOut: true },
             }),
             this.prisma.leaveRequest.findMany({
               where: { companyId, employeeId: { in: empIds }, status: 'APPROVED', startDate: { lte: monthEnd }, endDate: { gte: monthStart } },
@@ -2027,6 +2090,9 @@ export class PayrollService implements OnModuleInit {
     });
     if (existing && ['Disbursed', 'Paid'].includes(existing.status)) {
       throw new ConflictException('Payroll is already marked as Paid');
+    }
+    if (existing && Number(existing.netPayable || 0) <= 0) {
+      throw new BadRequestException('Cannot mark a zero-net-pay payroll record as Paid');
     }
 
     const allowTestPay =

@@ -4,6 +4,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Header,
   NotFoundException,
@@ -58,6 +59,39 @@ export class EmployeesController {
   @Get('dashboard/summary')
   getDashboardSummary(@CurrentUser('companyId') companyId: string) {
     return this.employeesService.getDashboardSummary(companyId);
+  }
+
+  @Get('my-profile')
+  getMyProfile(@CurrentUser() user: AuthenticatedUser) {
+    return this.employeesService.getMyProfile(user);
+  }
+
+  @Patch('my-profile')
+  updateMyProfile(@CurrentUser() user: AuthenticatedUser, @Body() body: Record<string, any>) {
+    return this.employeesService.updateMyProfile(user, body);
+  }
+
+  @Get('hr-dashboard')
+  getHrDashboard(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('period') period?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY',
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    const role = String((user as any)?.roleName || (user as any)?.role || '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, '_');
+    if (!['HR', 'HR_ADMIN', 'HR_MANAGER', 'ADMIN', 'SUPER_ADMIN', 'SUPERADMIN'].includes(role)) {
+      throw new ForbiddenException('Only HR and Admin can access the HR Dashboard');
+    }
+    return this.employeesService.getHrDashboard(user.companyId, {
+      period,
+      search,
+      page: page ? Number(page) : 1,
+      pageSize: pageSize ? Number(pageSize) : 5,
+    });
   }
 
   @Get('departments')
