@@ -169,6 +169,7 @@ export class ProjectsService {
         include: {
           client: { select: { id: true, code: true, name: true } },
           manager: { select: { id: true, firstName: true, lastName: true, email: true } },
+          teamLeader: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
           sourceEnquiry: { select: { id: true, code: true } },
           projectMembers: this.projectMembersInclude,
         },
@@ -193,6 +194,7 @@ export class ProjectsService {
       include: {
         client: { select: { id: true, code: true, name: true, email: true, phone: true } },
         manager: { select: { id: true, firstName: true, lastName: true, email: true } },
+        teamLeader: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
         sourceEnquiry: { select: { id: true, code: true, subject: true } },
         projectMembers: this.projectMembersInclude,
       },
@@ -287,6 +289,7 @@ export class ProjectsService {
             include: {
               client: { select: { id: true, code: true, name: true } },
               manager: { select: { id: true, firstName: true, lastName: true } },
+              teamLeader: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
               projectMembers: this.projectMembersInclude,
             },
           });
@@ -414,6 +417,7 @@ export class ProjectsService {
         include: {
           client: { select: { id: true, code: true, name: true } },
           manager: { select: { id: true, firstName: true, lastName: true } },
+          teamLeader: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
           projectMembers: this.projectMembersInclude,
         },
       });
