@@ -51,8 +51,61 @@ export class ClientsService {
       this.prisma.client.count({ where }),
     ]);
 
+    const clientIds = items.map((c) => c.id);
+    const [projectStats, invoices] = clientIds.length
+      ? await Promise.all([
+          this.prisma.project.groupBy({
+            by: ['clientId'],
+            where: { companyId, clientId: { in: clientIds } },
+            _count: { _all: true },
+            _sum: { projectValue: true },
+          }),
+          this.prisma.clientInvoice.findMany({
+            where: {
+              companyId,
+              clientId: { in: clientIds },
+              status: { notIn: ['Cancelled', 'Draft'] },
+            },
+            select: {
+              clientId: true,
+              totalAmount: true,
+              payments: { select: { amountReceived: true } },
+            },
+          }),
+        ])
+      : [[], []];
+
+    const projectMap = new Map(
+      projectStats
+        .filter((p) => p.clientId !== null)
+        .map((p) => [
+          p.clientId as string,
+          {
+            totalProjects: p._count._all,
+            businessValue: Number(p._sum.projectValue ?? 0),
+          },
+        ]),
+    );
+
+    const outstandingMap = new Map<string, number>();
+    for (const inv of invoices) {
+      const paid = inv.payments.reduce((s, p) => s + Number(p.amountReceived ?? 0), 0);
+      const due = Math.max(0, Number(inv.totalAmount ?? 0) - paid);
+      outstandingMap.set(inv.clientId, (outstandingMap.get(inv.clientId) ?? 0) + due);
+    }
+
+    const enrichedItems = items.map((c) => {
+      const pStat = projectMap.get(c.id);
+      return {
+        ...c,
+        totalProjects: pStat?.totalProjects ?? c._count.projects ?? 0,
+        businessValue: pStat?.businessValue ?? 0,
+        outstanding: outstandingMap.get(c.id) ?? 0,
+      };
+    });
+
     return {
-      items,
+      items: enrichedItems,
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
   }

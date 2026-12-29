@@ -323,6 +323,7 @@ export class TasksService {
         projectId: project.id,
         milestoneId: dto.milestoneId ?? null,
         assignedEmployeeId: dto.assignedEmployeeId ?? null,
+        assignedByName: dto.assignedEmployeeId ? assignerName : null,
         title: dto.title.trim(),
         description: dto.description ?? null,
         status: dto.status ?? 'To Do',

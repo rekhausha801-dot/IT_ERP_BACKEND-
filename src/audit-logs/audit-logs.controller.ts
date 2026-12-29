@@ -12,7 +12,6 @@ import { AuditLogQueryDto } from './dto/audit-log.dto';
 @ApiTags('Audit Logs')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
-@Roles('SUPER_ADMIN')
 @Controller('audit-logs')
 export class AuditLogsController {
   constructor(private readonly auditLogsService: AuditLogsService) {}

@@ -22,10 +22,10 @@ export class CreateTaskDto {
   @IsNotEmpty()
   title!: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty()
   @IsString()
-  description?: string;
+  @IsNotEmpty()
+  description!: string;
 
   @ApiPropertyOptional({ default: 'To Do' })
   @IsOptional()
@@ -79,10 +79,10 @@ export class UpdateTaskDto {
   @IsNotEmpty()
   title?: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty()
   @IsString()
-  description?: string;
+  @IsNotEmpty()
+  description!: string;
 
   @ApiPropertyOptional()
   @IsOptional()

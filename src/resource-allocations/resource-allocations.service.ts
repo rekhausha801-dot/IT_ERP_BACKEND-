@@ -321,4 +321,122 @@ export class ResourceAllocationsService {
 
     return { id, status: 'Released' };
   }
+
+  async getEmployeeWorkload(
+    companyId: string,
+    userId?: string,
+    roleName?: string,
+  ) {
+    const projectWhere =
+      roleName === 'PROJECT_MANAGER' && userId
+        ? { companyId, managerId: userId }
+        : { companyId };
+
+    const [allocations, tasks] = await Promise.all([
+      this.prisma.resourceAllocation.findMany({
+        where: {
+          companyId,
+          status: { not: 'Released' },
+          project: projectWhere,
+        },
+        include: {
+          employee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+          project: {
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              manager: { select: { firstName: true, lastName: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.task.findMany({
+        where: {
+          companyId,
+          assignedEmployeeId: { not: null },
+          project: projectWhere,
+        },
+        include: {
+          assignedEmployee: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+          project: {
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              manager: { select: { firstName: true, lastName: true } },
+            },
+          },
+        },
+      }),
+    ]);
+
+    const map = new Map<
+      string,
+      {
+        key: string;
+        employeeId: string;
+        employeeCode: string;
+        employeeName: string;
+        projectId: string;
+        projectName: string;
+        projectManagerName: string;
+        taskCount: number;
+        taskNames: string[];
+        allocationPercentage: number | null;
+        status: string;
+      }
+    >();
+
+    for (const a of allocations) {
+      const key = `${a.employeeId}::${a.projectId}`;
+      const mgr = a.project?.manager
+        ? `${a.project.manager.firstName} ${a.project.manager.lastName}`.trim()
+        : '—';
+      map.set(key, {
+        key,
+        employeeId: a.employeeId,
+        employeeCode: a.employee?.employeeCode || '',
+        employeeName: a.employee
+          ? `${a.employee.firstName} ${a.employee.lastName}`.trim()
+          : '—',
+        projectId: a.projectId,
+        projectName: a.project?.name || '—',
+        projectManagerName: mgr,
+        taskCount: 0,
+        taskNames: [],
+        allocationPercentage: Number(a.allocationPercentage ?? 0),
+        status: a.project?.status || a.status || 'Active',
+      });
+    }
+
+    for (const t of tasks) {
+      if (!t.assignedEmployeeId || !t.assignedEmployee) continue;
+      const key = `${t.assignedEmployeeId}::${t.projectId}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.taskCount += 1;
+        existing.taskNames.push(t.title);
+      } else {
+        const mgr = t.project?.manager
+          ? `${t.project.manager.firstName} ${t.project.manager.lastName}`.trim()
+          : '—';
+        map.set(key, {
+          key,
+          employeeId: t.assignedEmployeeId,
+          employeeCode: t.assignedEmployee.employeeCode || '',
+          employeeName: `${t.assignedEmployee.firstName} ${t.assignedEmployee.lastName}`.trim(),
+          projectId: t.projectId,
+          projectName: t.project?.name || '—',
+          projectManagerName: mgr,
+          taskCount: 1,
+          taskNames: [t.title],
+          allocationPercentage: null,
+          status: t.project?.status || 'Active',
+        });
+      }
+    }
+
+    return Array.from(map.values());
+  }
 }

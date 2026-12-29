@@ -14,7 +14,6 @@ import { TaxSettingsService } from './tax-settings.service';
 @ApiTags('Tax Settings')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
-@Roles('SUPER_ADMIN')
 @Controller('tax-settings')
 export class TaxSettingsController {
   constructor(private readonly taxSettingsService: TaxSettingsService) {}

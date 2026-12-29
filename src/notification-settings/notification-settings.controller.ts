@@ -14,7 +14,6 @@ import { NotificationSettingsService } from './notification-settings.service';
 @ApiTags('Notification Settings')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
-@Roles('SUPER_ADMIN')
 @Controller('notification-settings')
 export class NotificationSettingsController {
   constructor(private readonly notificationSettingsService: NotificationSettingsService) {}
