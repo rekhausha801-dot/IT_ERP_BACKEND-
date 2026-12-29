@@ -2,10 +2,15 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
+  Logger,
   InternalServerErrorException,
   NotFoundException,
+  Optional,
+  forwardRef,
 } from '@nestjs/common';
+import { PayrollService } from '../payroll/payroll.service';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
@@ -76,6 +81,7 @@ export class EmployeesService {
     private readonly prisma: PrismaService,
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
+    @Optional() @Inject(forwardRef(() => PayrollService)) private readonly payrollService?: PayrollService,
   ) {}
 
   async getDashboardSummary(companyId: string) {
@@ -394,7 +400,12 @@ export class EmployeesService {
           confirmationDate: (dto as any).confirmationDate ? new Date((dto as any).confirmationDate) : null,
           noticePeriodDays: (dto as any).noticePeriod !== undefined ? Number((dto as any).noticePeriod) : null,
           technicalRole: (dto as any).technicalRole || null,
-          technicalSkills: Array.isArray((dto as any).primarySkills) ? (dto as any).primarySkills : [],
+          technicalSkills: Array.isArray((dto as any).primarySkills ?? (dto as any).technicalSkills)
+            ? ((dto as any).primarySkills ?? (dto as any).technicalSkills)
+            : String((dto as any).primarySkills ?? (dto as any).technicalSkills ?? '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean),
           totalExperienceYears: parsedExpYears,
           totalExperienceMonths: parsedExpMonths ?? 0,
           assignedProject: (dto as any).assignedProject || null,
@@ -1325,5 +1336,378 @@ export class EmployeesService {
     });
     if (!doc) throw new NotFoundException('Document not found');
     return doc;
+  }
+
+  async getMyProfile(user: AuthenticatedUser) {
+    const emp = await this.prisma.employee.findFirst({
+      where: {
+        companyId: user.companyId,
+        OR: [
+          { userId: user.id },
+          ...(user.employeeId ? [{ id: user.employeeId }] : []),
+          ...(user.email ? [{ email: { equals: user.email, mode: 'insensitive' as const } }] : []),
+        ],
+      },
+      include: {
+        user: { select: { email: true } },
+        department: { select: { name: true } },
+        team: { select: { name: true } },
+        designation: { select: { name: true } },
+        address: true,
+      },
+    });
+    if (!emp) throw new NotFoundException('Employee profile not found');
+    const fullName = `${emp.firstName || ''} ${emp.lastName || ''}`.trim();
+    const rawSkills = (emp as any).technicalSkills;
+    const skills = Array.isArray(rawSkills) ? rawSkills.join(', ') : (rawSkills || '');
+    return {
+      fullName,
+      employeeCode: emp.employeeCode || '',
+      email: emp.user?.email || emp.email || '',
+      department: emp.department?.name || (emp as any).team?.name || '',
+      designation: emp.designation?.name || '',
+      skills,
+      phone: emp.phone || '',
+      address: (emp as any).address?.currentAddress || '',
+    };
+  }
+
+  async updateMyProfile(user: AuthenticatedUser, body: Record<string, any>) {
+    const allowed = new Set(['phone', 'address']);
+    const extraKeys = Object.keys(body || {}).filter((k) => !allowed.has(k));
+    if (extraKeys.length > 0) {
+      throw new BadRequestException(`Only phone and address can be updated. Disallowed: ${extraKeys.join(', ')}`);
+    }
+    const phone = String(body?.phone || '').trim();
+    const address = String(body?.address || '').trim();
+    const phoneRegex = /^\+?[0-9\s-]{8,15}$/;
+    if (!phone || !phoneRegex.test(phone)) {
+      throw new BadRequestException('Valid mobile number is required');
+    }
+    const emp = await this.prisma.employee.findFirst({
+      where: {
+        companyId: user.companyId,
+        OR: [
+          { userId: user.id },
+          ...(user.employeeId ? [{ id: user.employeeId }] : []),
+          ...(user.email ? [{ email: { equals: user.email, mode: 'insensitive' as const } }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (!emp) throw new NotFoundException('Employee profile not found');
+
+    await this.prisma.employee.update({
+      where: { id: emp.id },
+      data: {
+        phone,
+        address: {
+          upsert: {
+            create: { currentAddress: address || null },
+            update: { currentAddress: address || null },
+          },
+        },
+      } as any,
+    });
+
+    return this.getMyProfile(user);
+  }
+
+  async getHrDashboard(
+    companyId: string,
+    opts?: {
+      period?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
+      search?: string;
+      page?: number;
+      pageSize?: number;
+    },
+  ) {
+    const period = opts?.period || 'MONTHLY';
+    const search = (opts?.search || '').trim().toLowerCase();
+    const page = Math.max(1, Number(opts?.page || 1));
+    const pageSize = Math.min(50, Math.max(1, Number(opts?.pageSize || 5)));
+
+    const now = new Date();
+    const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const todayEndUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const yearStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+    const currentMonthLabel = now.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+    try {
+    const [
+      employees,
+      todayAttendances,
+      yearAttendances,
+      approvedLeavesToday,
+      monthApprovedLeaves,
+      pendingLeaves,
+      pendingPermissions,
+      pendingMissingPunches,
+      pendingCorrections,
+      holidays,
+      currentMonthPayrolls,
+      recentLeaves,
+    ] = await Promise.all([
+      this.prisma.employee.findMany({
+        where: { companyId, isActive: true },
+        select: {
+          id: true,
+          employeeCode: true,
+          firstName: true,
+          lastName: true,
+          joiningDate: true,
+          createdAt: true,
+          department: { select: { name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.attendance.findMany({
+        where: { companyId, date: { gte: todayUtc, lte: todayEndUtc } },
+        select: { employeeId: true, status: true, checkIn: true, checkOut: true, createdAt: true },
+      }),
+      this.prisma.attendance.findMany({
+        where: { companyId, date: { gte: yearStart, lte: todayEndUtc } },
+        select: { employeeId: true, date: true, status: true },
+      }),
+      this.prisma.leaveRequest.findMany({
+        where: { companyId, status: 'APPROVED', startDate: { lte: todayEndUtc }, endDate: { gte: todayUtc } },
+        select: { employeeId: true },
+      }),
+      this.prisma.leaveRequest.findMany({
+        where: { companyId, status: 'APPROVED', startDate: { lte: todayEndUtc }, endDate: { gte: monthStart } },
+        select: { days: true, startDate: true, endDate: true, leaveType: true, durationType: true },
+      }),
+      this.prisma.leaveRequest.count({ where: { companyId, status: 'PENDING' } }),
+      (this.prisma as any).permissionRequest.count({ where: { companyId, status: 'PENDING' } }),
+      (this.prisma as any).missingPunchRequest.count({ where: { companyId, status: 'PENDING' } }),
+      (this.prisma as any).attendanceCorrection.count({ where: { employee: { companyId }, approvalStatus: 'PENDING' } }),
+      this.prisma.companyHoliday.findMany({
+        where: { companyId, status: 'PUBLISHED', date: { gte: yearStart, lte: todayEndUtc } },
+        select: { date: true },
+      }),
+      (this.prisma as any).payrollRecord.findMany({
+        where: { companyId, month: currentMonthLabel },
+        select: { netPayable: true, updatedAt: true },
+      }),
+      this.prisma.leaveRequest.findMany({
+        where: { companyId, status: 'APPROVED' },
+        orderBy: { updatedAt: 'desc' },
+        take: 3,
+        select: {
+          leaveType: true,
+          updatedAt: true,
+          employee: { select: { firstName: true, lastName: true } },
+        },
+      }),
+    ]);
+
+    const activeEmployees = employees.length;
+    const todayAttMap = new Map(todayAttendances.map((a) => [a.employeeId, a]));
+    const onLeaveTodaySet = new Set(approvedLeavesToday.map((l) => l.employeeId));
+    const holidaySet = new Set(holidays.map((h) => new Date(h.date).toISOString().slice(0, 10)));
+
+    let presentToday = 0;
+    let onTimeToday = 0;
+    let absentToday = 0;
+    for (const emp of employees) {
+      if (onLeaveTodaySet.has(emp.id)) continue;
+      const att = todayAttMap.get(emp.id);
+      if (!att) continue;
+      const st = String(att.status || '').toUpperCase();
+      if (st === 'PRESENT' || st === 'LATE' || st === 'WORKED_ON_HOLIDAY') {
+        presentToday += 1;
+        if (st === 'PRESENT') onTimeToday += 1;
+      } else if (st === 'ABSENT') {
+        absentToday += 1;
+      }
+    }
+    const onTimePct = presentToday > 0 ? Math.round((onTimeToday / presentToday) * 100) : 0;
+    const approvedLeaveToday = onLeaveTodaySet.size;
+    const notMarkedToday = Math.max(0, activeEmployees - presentToday - approvedLeaveToday - absentToday);
+    const pendingApprovals = pendingLeaves + pendingPermissions + pendingMissingPunches + pendingCorrections;
+
+    // Attendance % per employee from joiningDate (within current month/year) up to today, excluding Sundays & holidays
+    const attByEmp = new Map<string, number>();
+    for (const a of yearAttendances) {
+      const st = String(a.status || '').toUpperCase();
+      if (st === 'PRESENT' || st === 'LATE' || st === 'WORKED_ON_HOLIDAY') {
+        attByEmp.set(a.employeeId, (attByEmp.get(a.employeeId) || 0) + 1);
+      } else if (st === 'HALF_DAY') {
+        attByEmp.set(a.employeeId, (attByEmp.get(a.employeeId) || 0) + 0.5);
+      }
+    }
+
+    const countWorkingDays = (fromDate: Date) => {
+      let days = 0;
+      const cur = new Date(Date.UTC(fromDate.getUTCFullYear(), fromDate.getUTCMonth(), fromDate.getUTCDate()));
+      while (cur.getTime() <= todayUtc.getTime()) {
+        const key = cur.toISOString().slice(0, 10);
+        if (cur.getUTCDay() !== 0 && !holidaySet.has(key)) days += 1;
+        cur.setUTCDate(cur.getUTCDate() + 1);
+      }
+      return days;
+    };
+
+    const empRows = employees.map((emp) => {
+      const join = emp.joiningDate ? new Date(emp.joiningDate) : yearStart;
+      const effectiveStart = join.getTime() > yearStart.getTime() ? join : yearStart;
+      const workingDays = countWorkingDays(effectiveStart);
+      const attended = attByEmp.get(emp.id) || 0;
+      const attendancePct = workingDays > 0 ? Math.min(100, Math.round((attended / workingDays) * 100)) : 0;
+
+      let status = 'Not Marked';
+      if (onLeaveTodaySet.has(emp.id)) status = 'On Leave';
+      else {
+        const att = todayAttMap.get(emp.id);
+        if (att) {
+          const st = String(att.status || '').toUpperCase();
+          if (st === 'PRESENT' || st === 'LATE' || st === 'WORKED_ON_HOLIDAY') status = 'Active';
+          else if (st === 'ABSENT') status = 'Absent';
+        }
+      }
+
+      return {
+        key: emp.id,
+        empId: emp.employeeCode || emp.id,
+        name: `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.employeeCode,
+        dept: emp.department?.name || '--',
+        attendancePct,
+        status,
+      };
+    });
+
+    const averageAttendancePct =
+      empRows.length > 0 ? Math.round(empRows.reduce((s, r) => s + r.attendancePct, 0) / empRows.length) : 0;
+
+    const filteredRows = search
+      ? empRows.filter(
+          (r) =>
+            r.name.toLowerCase().includes(search) ||
+            r.empId.toLowerCase().includes(search) ||
+            r.dept.toLowerCase().includes(search),
+        )
+      : empRows;
+
+    const totalRows = filteredRows.length;
+    const pagedRows = filteredRows.slice((page - 1) * pageSize, page * pageSize);
+
+    // Workforce Overview series (no future dates, no negative values)
+    const series: Array<{ name: string; present: number; leave: number }> = [];
+    if (period === 'DAILY') {
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(todayUtc.getTime() - i * 86400000);
+        const key = d.toISOString().slice(0, 10);
+        const present = yearAttendances.filter(
+          (a) => new Date(a.date).toISOString().slice(0, 10) === key && ['PRESENT', 'LATE', 'WORKED_ON_HOLIDAY'].includes(String(a.status).toUpperCase()),
+        ).length;
+        series.push({
+          name: d.toLocaleDateString('en-US', { day: '2-digit', month: 'short', timeZone: 'UTC' }),
+          present: Math.max(0, present),
+          leave: i === 0 ? Math.max(0, approvedLeaveToday) : 0,
+        });
+      }
+    } else if (period === 'WEEKLY') {
+      for (let w = 3; w >= 0; w--) {
+        const wEnd = new Date(todayUtc.getTime() - w * 7 * 86400000);
+        const wStart = new Date(wEnd.getTime() - 6 * 86400000);
+        const present = yearAttendances.filter((a) => {
+          const t = new Date(a.date).getTime();
+          return t >= wStart.getTime() && t <= wEnd.getTime() && ['PRESENT', 'LATE', 'WORKED_ON_HOLIDAY'].includes(String(a.status).toUpperCase());
+        }).length;
+        series.push({ name: `Week ${4 - w}`, present: Math.max(0, present), leave: 0 });
+      }
+    } else {
+      const curMonth = now.getUTCMonth();
+      for (let m = 0; m <= curMonth; m++) {
+        const mName = new Date(Date.UTC(now.getUTCFullYear(), m, 1)).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+        const present = yearAttendances.filter(
+          (a) => new Date(a.date).getUTCMonth() === m && ['PRESENT', 'LATE', 'WORKED_ON_HOLIDAY'].includes(String(a.status).toUpperCase()),
+        ).length;
+        series.push({ name: mName, present: Math.max(0, present), leave: m === curMonth ? Math.max(0, approvedLeaveToday) : 0 });
+      }
+    }
+
+    const payrollRows = this.payrollService
+      ? await this.payrollService.listByMonth(companyId, currentMonthLabel)
+      : currentMonthPayrolls;
+    const currentMonthOtHours =
+      Math.round(payrollRows.reduce((s: number, p: any) => s + Number(p.otHours || 0), 0) * 100) / 100;
+    const monthEndUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59, 999));
+    const countMonthOverlapDays = (l: any) => {
+      const s = Math.max(new Date(l.startDate).getTime(), monthStart.getTime());
+      const e = Math.min(new Date(l.endDate).getTime(), monthEndUtc.getTime());
+      if (e < s) return 0;
+      if (String(l.durationType || '').toLowerCase().includes('half') || Number(l.days) === 0.5) return 0.5;
+      return Math.floor((e - s) / 86400000) + 1;
+    };
+    const approvedLeaveDays = monthApprovedLeaves.reduce((s: number, l: any) => s + countMonthOverlapDays(l), 0);
+    const earnedLeaveDays = monthApprovedLeaves
+      .filter((l: any) => {
+        const lt = String(l.leaveType || '').toLowerCase();
+        return lt.includes('earned') || lt === 'el';
+      })
+      .reduce((s: number, l: any) => s + countMonthOverlapDays(l), 0);
+
+    const recentActivities: Array<{ time: string; title: string; sub: string; type: string; ts: number }> = [];
+    for (const emp of employees.slice(0, 2)) {
+      recentActivities.push({
+        time: new Date(emp.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+        title: 'Employee Onboarded',
+        sub: `${emp.firstName || ''} ${emp.lastName || ''}`.trim() + (emp.department?.name ? ` joined ${emp.department.name}` : ''),
+        type: 'employee',
+        ts: new Date(emp.createdAt).getTime(),
+      });
+    }
+    for (const lv of recentLeaves) {
+      recentActivities.push({
+        time: new Date(lv.updatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+        title: 'Leave Approved',
+        sub: `${lv.employee?.firstName || ''} ${lv.employee?.lastName || ''}`.trim() + ` • ${lv.leaveType}`,
+        type: 'leave',
+        ts: new Date(lv.updatedAt).getTime(),
+      });
+    }
+    recentActivities.sort((a, b) => b.ts - a.ts);
+
+    return {
+      cards: {
+        activeEmployees,
+        presentToday,
+        onTimePct,
+        approvedLeaveToday,
+        pendingApprovals,
+        pendingBreakdown: {
+          leave: pendingLeaves,
+          permission: pendingPermissions,
+          missingPunch: pendingMissingPunches,
+          attendanceCorrection: pendingCorrections,
+        },
+      },
+      workforceOverview: { period, series },
+      attendanceSplit: {
+        present: presentToday,
+        onLeave: approvedLeaveToday,
+        absent: absentToday,
+        notMarked: notMarkedToday,
+      },
+      bottomStats: {
+        currentMonthOtHours,
+        approvedLeaveDays,
+        earnedLeaveDays,
+        averageAttendancePct,
+      },
+      recentActivities: recentActivities.slice(0, 5),
+      employeeStatusTable: {
+        rows: pagedRows,
+        total: totalRows,
+        page,
+        pageSize,
+      },
+    };
+    } catch (err: any) {
+      Logger.error(err?.message || String(err), err?.stack, 'EmployeesService.getHrDashboard');
+      throw err;
+    }
   }
 }

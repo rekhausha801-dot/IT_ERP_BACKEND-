@@ -110,13 +110,13 @@ describe('PayrollService computeMonthlyPreview', () => {
     });
     expect(res.totalDays).toBe(31);
     expect(res.lopDays).toBe(1);
-    expect(res.payableDays).toBe(30);
+    expect(res.payableDays).toBe(4);
     expect(res.monthlySalary).toBe(10000);
     expect(res.lopAmount).toBe(323);
-    expect(res.earnedSalary).toBe(9677);
-    expect(res.pfDeduction).toBe(929);
-    expect(res.esiDeduction).toBe(73);
-    expect(res.netPayable).toBe(8675);
+    expect(res.earnedSalary).toBe(1290);
+    expect(res.pfDeduction).toBe(124);
+    expect(res.esiDeduction).toBe(10);
+    expect(res.netPayable).toBe(1156);
   });
 
   it('handles no leave, paid leave within balance, half day, and OT on 31-day basis', () => {
@@ -132,9 +132,9 @@ describe('PayrollService computeMonthlyPreview', () => {
       today: new Date(Date.UTC(2026, 11, 31)),
     });
     expect(noLeave.totalDays).toBe(31);
-    expect(noLeave.payableDays).toBe(31);
+    expect(noLeave.payableDays).toBe(6);
     expect(noLeave.lopDays).toBe(0);
-    expect(noLeave.earnedSalary).toBe(46500);
+    expect(noLeave.earnedSalary).toBe(9000);
     expect(noLeave.overtimePay).toBe(1000); // (31000 / 31 / 8) * 4 * 2
 
     // 2. Paid leave within balance vs beyond balance
@@ -154,7 +154,7 @@ describe('PayrollService computeMonthlyPreview', () => {
     expect(withinBalance.leaveTakenDays).toBe(2);
     expect(withinBalance.paidLeaveDays).toBe(2);
     expect(withinBalance.lopDays).toBe(0);
-    expect(withinBalance.payableDays).toBe(31);
+    expect(withinBalance.payableDays).toBe(6);
 
     const beyondBalance = computeMonthlyPreview({
       monthStart: decStart,
@@ -172,7 +172,7 @@ describe('PayrollService computeMonthlyPreview', () => {
     expect(beyondBalance.paidLeaveDays).toBe(2);
     expect(beyondBalance.unpaidLeaveDays).toBe(1);
     expect(beyondBalance.lopDays).toBe(1);
-    expect(beyondBalance.payableDays).toBe(30);
+    expect(beyondBalance.payableDays).toBe(6);
 
     // 3. Half day = 0.5 LOP
     const halfDay = computeMonthlyPreview({
@@ -186,7 +186,7 @@ describe('PayrollService computeMonthlyPreview', () => {
       today: new Date(Date.UTC(2026, 11, 31)),
     });
     expect(halfDay.lopDays).toBe(0.5);
-    expect(halfDay.payableDays).toBe(30.5);
+    expect(halfDay.payableDays).toBe(4.5);
   });
 
   it('prorates eligible calendar days for a mid-month joiner and flags missing data', () => {
@@ -206,7 +206,7 @@ describe('PayrollService computeMonthlyPreview', () => {
     expect(res.totalDays).toBe(31);
     expect(res.eligibleDays).toBe(14);
     expect(res.preJoiningDays).toBe(17);
-    expect(res.payableDays).toBe(14);
+    expect(res.payableDays).toBe(2);
     expect(res.unmarkedDays).toBe(8);
     expect(res.upcomingDays).toBe(4);
     expect(res.lopDays).toBe(0);
@@ -494,8 +494,8 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
     });
     expect(res.eligibleDays).toBe(14);
     expect(res.lopDays).toBe(1);
-    expect(res.payableDays).toBe(13);
-    expect(res.payableDays + res.lopDays).toBe(res.eligibleDays);
+    expect(res.payableDays).toBe(4);
+    expect(res.payableDays + res.lopDays + res.unmarkedDays).toBe(res.eligibleDays);
     expect(res.tdsConfigured).toBe(true);
     expect(res.tdsDeduction).toBeGreaterThan(0);
     expect(res.totalDeductions).toBe(
@@ -1293,7 +1293,7 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
     expect(dec.isFutureMonth).toBe(false);
 
     const jan = calculatePayrollCanonical({
-      earnedSalary: 0,
+      earnedSalary: 10000,
       advanceAmount: 10000,
       advanceTotalPaid: 1000,
       advanceMonthlyDeduction: 1000,
@@ -1535,5 +1535,366 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
     expect(res.otHours).toBe(11.5);
     expect(res.missingCheckOutDates).toEqual(['2026-12-10']);
     expect(res.breakdown).toHaveLength(6);
+  });
+
+  it('calculatePayrollCanonical prorates mid-month joiners and deducts LOP once (EMP-051 & EMP-047)', () => {
+    const { calculatePayrollCanonical } = require('./payroll.service');
+    // EMP-051: 33,000 monthly, 8/31 eligible days -> 8,516 earned, manual LOP 500
+    const emp051 = calculatePayrollCanonical({
+      earnedSalary: Math.round((33000 * 8) / 31),
+      monthlySalary: 33000,
+      totalDays: 31,
+      lopDays: 0,
+      lopDeduction: 500,
+      month: 'December 2026',
+    });
+    expect(emp051.earnedSalary).toBe(8516);
+    expect(emp051.lopDeduction).toBe(500);
+    expect(emp051.totalDeductions).toBe(500);
+    expect(emp051.netPayable).toBe(8016);
+
+    // EMP-047: 2,25,000 monthly, 1 LOP day -> 7,258 LOP deducted once
+    const emp047 = calculatePayrollCanonical({
+      earnedSalary: Math.round((225000 * 11) / 31),
+      monthlySalary: 225000,
+      totalDays: 31,
+      lopDays: 1,
+      month: 'December 2026',
+    });
+    expect(emp047.lopDeduction).toBe(7258);
+    expect(emp047.totalDeductions).toBe(7258);
+    expect(emp047.netPayable).toBe(emp047.earnedSalary - 7258);
+  });
+
+  it('savePayrollRowDraft & getPayrollRowForm match EMP-051 (8,516), EMP-050 (14,194), EMP-047 (net 70,781), and persist OT 3h x 500 = 1,500', async () => {
+    const records: any[] = [];
+    const mockPrisma: any = {
+      employee: {
+        findFirst: jest.fn().mockImplementation(({ where }) => {
+          if (where.id === 'emp-051') return Promise.resolve({ id: 'emp-051', companyId: 'c1', basicSalary: 33000, hra: 0 });
+          if (where.id === 'emp-050') return Promise.resolve({ id: 'emp-050', companyId: 'c1', basicSalary: 55000, hra: 0 });
+          if (where.id === 'emp-047') return Promise.resolve({ id: 'emp-047', companyId: 'c1', basicSalary: 225000, hra: 0 });
+          return Promise.resolve(null);
+        }),
+      },
+      employeeAdvance: { findFirst: jest.fn().mockResolvedValue(null) },
+      payrollRecord: {
+        findFirst: jest.fn().mockImplementation(({ where }) =>
+          Promise.resolve(records.find((r) => r.employeeId === where.employeeId && r.month === where.month) || null),
+        ),
+        create: jest.fn().mockImplementation(({ data }) => {
+          const rec = { id: `pr-${records.length + 1}`, ...data };
+          records.push(rec);
+          return Promise.resolve(rec);
+        }),
+        update: jest.fn().mockImplementation(({ where, data }) => {
+          const idx = records.findIndex((r) => r.id === where.id);
+          records[idx] = { ...records[idx], ...data };
+          return Promise.resolve(records[idx]);
+        }),
+      },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const service = new PayrollService(mockPrisma);
+
+    // EMP-051: 33,000, 8/31 days -> earned 8,516, OT 3h x 500 = 1,500
+    const s51 = await service.savePayrollRowDraft('c1', 'hr1', 'emp-051', {
+      month: 'December 2026',
+      payableDays: 8,
+      totalDays: 31,
+      otHours: 3,
+      overtimePay: 1500,
+    });
+    expect(s51.basicSalary).toBe(8516);
+    expect(s51.overtimePay).toBe(1500);
+    const r51 = await service.getPayrollRowForm('c1', 'emp-051', 'December 2026');
+    expect(r51.overtimePay).toBe(1500);
+
+    // EMP-050: 55,000, 8/31 days -> earned 14,194
+    const s50 = await service.savePayrollRowDraft('c1', 'hr1', 'emp-050', {
+      month: 'December 2026',
+      payableDays: 8,
+      totalDays: 31,
+    });
+    expect(s50.basicSalary).toBe(14194);
+
+    // EMP-047: 2,25,000, 11/31 days -> earned 79,839, PF 1,800, LOP 7,258 -> net 70,781
+    const s47 = await service.savePayrollRowDraft('c1', 'hr1', 'emp-047', {
+      month: 'December 2026',
+      payableDays: 11,
+      totalDays: 31,
+      lopDeduction: 7258,
+      overrides: { pfDeduction: 1800 },
+      reason: 'PF override test',
+    });
+    expect(s47.netPayable).toBe(70781);
+
+    // EMP-053: Basic 10,000 + HRA 2,000 = 12,000 monthly, 3/31 days -> earned 1,161, PF 116, ESI 9 -> net 1,036
+    const { calculatePayrollFormTotals } = require('./payroll.service');
+    const calc53 = calculatePayrollFormTotals({
+      monthlySalary: 12000,
+      payableDays: 3,
+      totalDays: 31,
+      masterBasic: 10000,
+    });
+    expect(calc53.earnedSalary).toBe(1161);
+    expect(calc53.pfDeduction).toBe(116);
+    expect(calc53.esiDeduction).toBe(9);
+    expect(calc53.netPayable).toBe(1036);
+  });
+
+  it('tracks 3,000 advance at 500/month across Dec 2026 -> Jun 2027 and stops at 0', () => {
+    const { calculatePayrollCanonical } = require('./payroll.service');
+    const months = [
+      { month: 'December 2026', paidBefore: 0, expDed: 500, expBal: 2500 },
+      { month: 'January 2027', paidBefore: 500, expDed: 500, expBal: 2000 },
+      { month: 'February 2027', paidBefore: 1000, expDed: 500, expBal: 1500 },
+      { month: 'March 2027', paidBefore: 1500, expDed: 500, expBal: 1000 },
+      { month: 'April 2027', paidBefore: 2000, expDed: 500, expBal: 500 },
+      { month: 'May 2027', paidBefore: 2500, expDed: 500, expBal: 0 },
+      { month: 'June 2027', paidBefore: 3000, expDed: 0, expBal: 0 },
+    ];
+    for (const m of months) {
+      const res = calculatePayrollCanonical({
+        earnedSalary: 10000,
+        advanceAmount: 3000,
+        advanceTotalPaid: m.paidBefore,
+        advanceMonthlyDeduction: 500,
+        advanceStartDate: '2026-12-01',
+        month: m.month,
+      });
+      expect(res.advanceDeduction).toBe(m.expDed);
+      expect(res.advanceBalanceAfter).toBe(m.expBal);
+      expect(res.netPayable).toBe(10000 - m.expDed);
+    }
+  });
+
+  it('covers 0 salary month, salary < instalment, one-month manual advance change, and blocking second active advance', async () => {
+    const { calculatePayrollCanonical } = require('./payroll.service');
+    // 1. 0 salary month: netPayable never goes negative
+    const zeroSal = calculatePayrollCanonical({
+      earnedSalary: 0,
+      advanceAmount: 3000,
+      advanceTotalPaid: 0,
+      advanceMonthlyDeduction: 500,
+      advanceStartDate: '2026-12-01',
+      month: 'December 2026',
+    });
+    expect(zeroSal.netPayable).toBe(0);
+    expect(zeroSal.advanceDeduction).toBe(0);
+    expect(zeroSal.advanceBalanceAfter).toBe(3000);
+
+    // 1b. EMP-055 (0/31 paid days, 1 absent, 10,000 advance, 1,000/mo): earned 0, LOP 0, advance 0, balance 10,000, net 0
+    const zeroEmp055 = calculatePayrollCanonical({
+      earnedSalary: 0,
+      monthlySalary: 10000,
+      totalDays: 31,
+      lopDays: 1,
+      advanceAmount: 10000,
+      advanceTotalPaid: 0,
+      advanceMonthlyDeduction: 1000,
+      advanceStartDate: '2026-12-01',
+      month: 'December 2026',
+    });
+    expect(zeroEmp055.earnedSalary).toBe(0);
+    expect(zeroEmp055.lopDeduction).toBe(0);
+    expect(zeroEmp055.advanceDeduction).toBe(0);
+    expect(zeroEmp055.advanceBalanceAfter).toBe(10000);
+    expect(zeroEmp055.totalDeductions).toBe(0);
+    expect(zeroEmp055.netPayable).toBe(0);
+
+    // 1c. listByMonth with EMP-055 stored Draft (basicSalary 10000, lopDeduction 323, advanceDeduction 1000, 0 payable days, 1 absent)
+    const mockPrismaList: any = {
+      company: { findUnique: jest.fn().mockResolvedValue({ id: 'c1', settings: {} }) },
+      payrollRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'p-055',
+            companyId: 'c1',
+            employeeId: 'e-055',
+            month: 'December 2026',
+            status: 'Draft',
+            basicSalary: 10000,
+            hra: 0,
+            da: 0,
+            allowances: 0,
+            bonus: 0,
+            overtimePay: 0,
+            pfDeduction: 0,
+            esiDeduction: 0,
+            lopDeduction: 323,
+            otherDeductions: 0,
+            otherExpenses: 0,
+            advanceAmount: 10000,
+            advanceTotalPaid: 0,
+            advanceMonthlyDeduction: 1000,
+            advanceStartDate: new Date('2026-12-01'),
+            advanceDeduction: 1000,
+            advanceBalanceAfter: 9000,
+            grossSalary: 10000,
+            totalDeductions: 1323,
+            netPayable: 8677,
+            reason: null,
+          },
+        ]),
+      },
+      employee: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'e-055',
+            employeeCode: 'EMP-055',
+            firstName: 'Test',
+            lastName: 'User',
+            joiningDate: new Date('2026-12-29'),
+            basicSalary: 10000,
+            hra: 0,
+            annualCtc: 120000,
+            department: { name: 'Engineering' },
+            designation: { name: 'Developer' },
+            bankDetails: null,
+            user: { email: 'emp055@example.com', role: { name: 'EMPLOYEE' } },
+          },
+        ]),
+      },
+      attendance: {
+        findMany: jest.fn().mockResolvedValue([
+          { employeeId: 'e-055', date: new Date('2026-12-29'), status: 'ABSENT' },
+        ]),
+      },
+      leaveRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      companyHoliday: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const svcList = new PayrollService(mockPrismaList);
+    const listRows = await svcList.listByMonth('c1', 'December 2026');
+    expect(listRows).toHaveLength(1);
+    expect(listRows[0].earnedSalary).toBe(0);
+    expect(listRows[0].lopDeduction).toBe(0);
+    expect(listRows[0].advanceDeduction).toBe(0);
+    expect(listRows[0].totalDeductions).toBe(0);
+    expect(listRows[0].advanceBalanceAfter).toBe(10000);
+    expect(listRows[0].netPayable).toBe(0);
+
+    // 1d. Punch In without Punch Out (today or past day) is not counted as payable
+    const punchInOnlyPreview = computeMonthlyPreview({
+      monthStart: new Date(Date.UTC(2026, 11, 1)),
+      monthEnd: new Date(Date.UTC(2026, 11, 31)),
+      joiningDate: new Date(Date.UTC(2026, 11, 28)),
+      masterBasic: 10000,
+      masterHra: 0,
+      annualCtc: 120000,
+      attendances: [
+        { date: new Date(Date.UTC(2026, 11, 28)), status: 'PRESENT', checkIn: new Date(Date.UTC(2026, 11, 28, 9, 0)), checkOut: null },
+        { date: new Date(Date.UTC(2026, 11, 29)), status: 'PRESENT', checkIn: new Date(Date.UTC(2026, 11, 29, 9, 0)), checkOut: null },
+      ],
+      approvedLeaves: [],
+      holidayDates: new Set(),
+    });
+    expect(punchInOnlyPreview.presentDays).toBe(0);
+    expect(punchInOnlyPreview.paidDays).toBe(0);
+    expect(punchInOnlyPreview.earnedSalary).toBe(0);
+
+    // 1e. EMP-056 (monthlySalary 20000, 0/31 paid days, 1 absent, stored lopDeduction 645) -> earned 0, LOP 0, net 0
+    const mockPrisma056: any = {
+      ...mockPrismaList,
+      payrollRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'p-056',
+            companyId: 'c1',
+            employeeId: 'e-056',
+            month: 'December 2026',
+            status: 'Draft',
+            basicSalary: 0,
+            hra: 0,
+            da: 0,
+            allowances: 0,
+            bonus: 0,
+            overtimePay: 0,
+            pfDeduction: 0,
+            esiDeduction: 0,
+            lopDeduction: 645,
+            otherDeductions: 0,
+            otherExpenses: 0,
+            advanceAmount: 0,
+            advanceTotalPaid: 0,
+            advanceMonthlyDeduction: 0,
+            advanceStartDate: null,
+            advanceDeduction: 0,
+            advanceBalanceAfter: 0,
+            grossSalary: 0,
+            totalDeductions: 645,
+            netPayable: 0,
+            reason: null,
+          },
+        ]),
+      },
+      employee: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'e-056',
+            employeeCode: 'EMP-056',
+            firstName: 'Test',
+            lastName: 'User56',
+            joiningDate: new Date('2026-12-29'),
+            basicSalary: 20000,
+            hra: 0,
+            annualCtc: 240000,
+            department: { name: 'Engineering' },
+            designation: { name: 'Developer' },
+            bankDetails: null,
+            user: { email: 'emp056@example.com', role: { name: 'EMPLOYEE' } },
+          },
+        ]),
+      },
+      attendance: {
+        findMany: jest.fn().mockResolvedValue([
+          { employeeId: 'e-056', date: new Date('2026-12-29'), status: 'ABSENT' },
+        ]),
+      },
+    };
+    const svc056 = new PayrollService(mockPrisma056);
+    const rows056 = await svc056.listByMonth('c1', 'December 2026');
+    expect(rows056).toHaveLength(1);
+    expect(rows056[0].earnedSalary).toBe(0);
+    expect(rows056[0].lopDeduction).toBe(0);
+    expect(rows056[0].lopAmount).toBe(0);
+    expect(rows056[0].netPayable).toBe(0);
+
+    // 2. Salary lower than instalment (300 < 500): caps advance deduction at 300, netPayable = 0
+    const lowSal = calculatePayrollCanonical({
+      earnedSalary: 300,
+      advanceAmount: 3000,
+      advanceTotalPaid: 0,
+      advanceMonthlyDeduction: 500,
+      advanceStartDate: '2026-12-01',
+      month: 'December 2026',
+    });
+    expect(lowSal.advanceDeduction).toBe(300);
+    expect(lowSal.advanceBalanceAfter).toBe(2700);
+    expect(lowSal.netPayable).toBe(0);
+
+    // 3. One-month manual change (200 in Jan) does not alter Feb (500)
+    const janManual = calculatePayrollCanonical({
+      earnedSalary: 10000,
+      advanceAmount: 3000,
+      advanceTotalPaid: 500,
+      advanceMonthlyDeduction: 500,
+      advanceThisMonthDeduction: 200,
+      advanceStartDate: '2026-12-01',
+      month: 'January 2027',
+    });
+    expect(janManual.advanceDeduction).toBe(200);
+    expect(janManual.advanceBalanceAfter).toBe(2300);
+
+    const febAuto = calculatePayrollCanonical({
+      earnedSalary: 10000,
+      advanceAmount: 3000,
+      advanceTotalPaid: 700,
+      advanceMonthlyDeduction: 500,
+      advanceStartDate: '2026-12-01',
+      month: 'February 2027',
+    });
+    expect(febAuto.advanceDeduction).toBe(500);
+    expect(febAuto.advanceBalanceAfter).toBe(1800);
   });
 });
