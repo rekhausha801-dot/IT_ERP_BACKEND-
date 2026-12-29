@@ -12,6 +12,11 @@ import * as bcrypt from 'bcrypt';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { MailService } from '../mail/mail.service';
+import {
+  validateAccountNumber,
+  validateBankNameMatchesIfsc,
+  validateIfscCode,
+} from '../payroll/payroll-validation.util';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   UpdateEmployeeAddressDto,
@@ -419,16 +424,25 @@ export class EmployeesService {
               }
             : {}),
           ...((dto as any).bankName || (dto as any).accountNumber || (dto as any).ifscCode
-            ? {
-                bankDetails: {
-                  create: {
-                    accountHolderName: (dto as any).accountHolderName || `${dto.firstName} ${dto.lastName || ''}`.trim(),
-                    bankName: (dto as any).bankName || '',
-                    accountNumberEncrypted: this.encryptBankAccount(String((dto as any).accountNumber || '')),
-                    ifscCode: (dto as any).ifscCode || '',
+            ? (() => {
+                const rawAcct = String((dto as any).accountNumber || '').trim();
+                const validatedAcct = rawAcct ? validateAccountNumber(rawAcct) : '';
+                const rawIfsc = String((dto as any).ifscCode || '').trim();
+                const validatedIfsc = rawIfsc ? validateIfscCode(rawIfsc) : '';
+                if ((dto as any).bankName && validatedIfsc) {
+                  validateBankNameMatchesIfsc(String((dto as any).bankName), validatedIfsc);
+                }
+                return {
+                  bankDetails: {
+                    create: {
+                      accountHolderName: (dto as any).accountHolderName || `${dto.firstName} ${dto.lastName || ''}`.trim(),
+                      bankName: (dto as any).bankName || '',
+                      accountNumberEncrypted: validatedAcct ? this.encryptBankAccount(validatedAcct) : '',
+                      ifscCode: validatedIfsc,
+                    },
                   },
-                },
-              }
+                };
+              })()
             : {}),
         },
         include: this.fullInclude,
@@ -703,38 +717,47 @@ export class EmployeesService {
         (dto as any).bankName !== undefined ||
         (dto as any).ifscCode !== undefined ||
         (dto as any).accountNumber
-          ? {
-              bankDetails: {
-                upsert: {
-                  create: {
-                    accountHolderName: String((dto as any).accountHolderName || ''),
-                    bankName: String((dto as any).bankName || ''),
-                    accountNumberEncrypted: (dto as any).accountNumber
-                      ? this.encryptBankAccount(String((dto as any).accountNumber))
-                      : '',
-                    ifscCode: String((dto as any).ifscCode || ''),
-                  },
-                  update: {
-                    ...((dto as any).accountHolderName !== undefined
-                      ? { accountHolderName: String((dto as any).accountHolderName || '') }
-                      : {}),
-                    ...((dto as any).bankName !== undefined
-                      ? { bankName: String((dto as any).bankName || '') }
-                      : {}),
-                    ...((dto as any).ifscCode !== undefined
-                      ? { ifscCode: String((dto as any).ifscCode || '') }
-                      : {}),
-                    ...((dto as any).accountNumber
-                      ? {
-                          accountNumberEncrypted: this.encryptBankAccount(
-                            String((dto as any).accountNumber),
-                          ),
-                        }
-                      : {}),
+          ? (() => {
+              const rawAcct = (dto as any).accountNumber ? String((dto as any).accountNumber).trim() : '';
+              const validatedAcct = rawAcct ? validateAccountNumber(rawAcct) : '';
+              const rawIfsc = (dto as any).ifscCode !== undefined ? String((dto as any).ifscCode || '').trim() : '';
+              const validatedIfsc = rawIfsc ? validateIfscCode(rawIfsc) : '';
+              const effectiveBank = (dto as any).bankName !== undefined ? String((dto as any).bankName || '') : (existing as any).bankDetails?.bankName;
+              const effectiveIfsc = validatedIfsc || (existing as any).bankDetails?.ifscCode;
+              if (effectiveBank && effectiveIfsc) {
+                validateBankNameMatchesIfsc(effectiveBank, effectiveIfsc);
+              }
+              return {
+                bankDetails: {
+                  upsert: {
+                    create: {
+                      accountHolderName: String((dto as any).accountHolderName || ''),
+                      bankName: String((dto as any).bankName || ''),
+                      accountNumberEncrypted: validatedAcct ? this.encryptBankAccount(validatedAcct) : '',
+                      ifscCode: validatedIfsc,
+                    },
+                    update: {
+                      ...((dto as any).accountHolderName !== undefined
+                        ? { accountHolderName: String((dto as any).accountHolderName || '') }
+                        : {}),
+                      ...((dto as any).bankName !== undefined
+                        ? { bankName: String((dto as any).bankName || '') }
+                        : {}),
+                      ...(validatedIfsc
+                        ? { ifscCode: validatedIfsc }
+                        : (dto as any).ifscCode !== undefined
+                          ? { ifscCode: '' }
+                          : {}),
+                      ...(validatedAcct
+                        ? {
+                            accountNumberEncrypted: this.encryptBankAccount(validatedAcct),
+                          }
+                        : {}),
+                    },
                   },
                 },
-              },
-            }
+              };
+            })()
           : {}),
       },
       include: this.fullInclude,

@@ -224,23 +224,49 @@ export class AttendanceController {
   }
 
   @Post('check-in')
-  checkIn(
+  async checkIn(
     @CurrentUser('companyId') companyId: string,
     @CurrentUser('employeeId') employeeId: string | null | undefined,
     @CurrentUser() user: any,
     @Body() dto: CheckInOutDto,
   ) {
-    return this.attendanceService.checkIn(companyId, employeeId, dto, user?.sub || user?.id, user?.email);
+    const result: any = await this.attendanceService.checkIn(companyId, employeeId, dto, user?.sub || user?.id, user?.email);
+    const empName =
+      `${result?.employee?.name || result?.employee?.firstName || user?.firstName || user?.email?.split('@')[0] || 'Employee'}`.trim();
+    const empCode = result?.employee?.employeeCode || user?.employeeCode || 'EMP';
+    const empId = result?.employeeId || employeeId || user?.id;
+    await this.alertsService.createAndEmit({
+      companyId: companyId || user?.companyId,
+      employeeId: empId,
+      employeeCode: empCode,
+      employeeName: empName,
+      action: 'punch_in',
+      isLate: result?.status === 'LATE',
+    });
+    return result;
   }
 
   @Post('check-out')
-  checkOut(
+  async checkOut(
     @CurrentUser('companyId') companyId: string,
     @CurrentUser('employeeId') employeeId: string | null | undefined,
     @CurrentUser() user: any,
     @Body() dto: CheckInOutDto,
   ) {
-    return this.attendanceService.checkOut(employeeId, dto, companyId, user?.sub || user?.id, user?.email);
+    const result: any = await this.attendanceService.checkOut(employeeId, dto, companyId, user?.sub || user?.id, user?.email);
+    const empName =
+      `${result?.employee?.name || result?.employee?.firstName || user?.firstName || user?.email?.split('@')[0] || 'Employee'}`.trim();
+    const empCode = result?.employee?.employeeCode || user?.employeeCode || 'EMP';
+    const empId = result?.employeeId || employeeId || user?.id;
+    await this.alertsService.createAndEmit({
+      companyId: companyId || user?.companyId,
+      employeeId: empId,
+      employeeCode: empCode,
+      employeeName: empName,
+      action: 'punch_out',
+      isLate: false,
+    });
+    return result;
   }
 
   @Get('my-attendance/today')
