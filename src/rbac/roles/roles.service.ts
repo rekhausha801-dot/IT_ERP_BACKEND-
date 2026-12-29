@@ -38,11 +38,82 @@ export class RolesService {
     return roles.map((r) => this.mapRole(r));
   }
 
+  private isActorSuperAdmin(actor?: AuthenticatedUser): boolean {
+    return Boolean(actor && this.normalizeRoleName(actor.roleName) === 'SUPER_ADMIN');
+  }
+
+  private async assertActorHasGrantedPermissions(
+    actor: AuthenticatedUser | undefined,
+    permissions?: Array<{
+      moduleKey: string;
+      view?: boolean;
+      create?: boolean;
+      edit?: boolean;
+      delete?: boolean;
+    }>,
+  ) {
+    if (!actor || this.isActorSuperAdmin(actor) || !permissions?.length) {
+      return;
+    }
+
+    const actorPerms = await this.prisma.rolePermission.findMany({
+      where: { roleId: actor.roleId },
+      include: { permission: { select: { module: true, action: true } } },
+    });
+    const heldSet = new Set(
+      actorPerms.map((p) => `${p.permission.module}:${p.permission.action}`),
+    );
+
+    for (const perm of permissions) {
+      const actions: Array<'view' | 'create' | 'edit' | 'delete'> = ['view', 'create', 'edit', 'delete'];
+      for (const action of actions) {
+        if (perm[action] && !heldSet.has(`${perm.moduleKey}:${action}`)) {
+          throw new ForbiddenException(
+            `Cannot grant ${perm.moduleKey}:${action} because your role does not have it`,
+          );
+        }
+      }
+    }
+  }
+
+  private async assertActorDominatesRole(
+    actor: AuthenticatedUser | undefined,
+    targetRoleId: string,
+    actionLabel: 'edit' | 'delete',
+  ) {
+    if (!actor || this.isActorSuperAdmin(actor)) {
+      return;
+    }
+    const [actorPerms, targetPerms] = await Promise.all([
+      this.prisma.rolePermission.findMany({
+        where: { roleId: actor.roleId },
+        include: { permission: { select: { module: true, action: true } } },
+      }),
+      this.prisma.rolePermission.findMany({
+        where: { roleId: targetRoleId },
+        include: { permission: { select: { module: true, action: true } } },
+      }),
+    ]);
+    const actorSet = new Set(
+      actorPerms.map((p) => `${p.permission.module}:${p.permission.action}`),
+    );
+    for (const tp of targetPerms) {
+      const key = `${tp.permission.module}:${tp.permission.action}`;
+      if (!actorSet.has(key)) {
+        throw new ForbiddenException(
+          `Cannot ${actionLabel} a role with permissions you do not hold (${key})`,
+        );
+      }
+    }
+  }
+
   async create(companyId: string, dto: CreateRoleDto, actor?: AuthenticatedUser, ipAddress?: string | null) {
     const trimmedName = dto.name.trim();
     if (this.normalizeRoleName(trimmedName) === 'SUPER_ADMIN') {
       throw new ForbiddenException('Cannot create a SUPER_ADMIN role');
     }
+
+    await this.assertActorHasGrantedPermissions(actor, dto.permissions);
 
     const duplicate = await this.prisma.role.findFirst({
       where: {
@@ -105,6 +176,11 @@ export class RolesService {
     if (existing.isSuperAdmin || this.normalizeRoleName(existing.name) === 'SUPER_ADMIN') {
       throw new ForbiddenException('SUPER_ADMIN role is system-protected and cannot be modified');
     }
+    if (actor && !this.isActorSuperAdmin(actor) && existing.id === actor.roleId && dto.permissions !== undefined) {
+      throw new ForbiddenException('You cannot modify your own role permissions');
+    }
+    await this.assertActorDominatesRole(actor, id, 'edit');
+    await this.assertActorHasGrantedPermissions(actor, dto.permissions);
     if (existing.isSystem && dto.name !== undefined && dto.name.trim() !== existing.name) {
       throw new BadRequestException('System roles cannot be renamed');
     }
@@ -178,6 +254,7 @@ export class RolesService {
     if (existing.isSuperAdmin || this.normalizeRoleName(existing.name) === 'SUPER_ADMIN') {
       throw new ForbiddenException('SUPER_ADMIN role cannot be deleted');
     }
+    await this.assertActorDominatesRole(actor, id, 'delete');
     if (existing.isSystem) {
       throw new BadRequestException('System roles cannot be deleted');
     }

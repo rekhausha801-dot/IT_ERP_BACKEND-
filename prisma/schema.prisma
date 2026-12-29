@@ -1441,6 +1441,7 @@ model FollowUp {
   subject            String
   notes              String?
   outcome            String?
+  cancelReason       String?
   status             FollowUpStatus @default(PENDING)
   createdBy          String
   createdAt          DateTime       @default(now())
@@ -1532,6 +1533,7 @@ model Task {
   projectId          String
   milestoneId        String?
   assignedEmployeeId String?
+  assignedByName     String?
   title              String
   description        String?
   status             String    @default("To Do")

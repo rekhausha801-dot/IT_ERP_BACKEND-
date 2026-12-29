@@ -17,6 +17,7 @@ import {
 import { Roles } from '../rbac/decorators/roles.decorator';
 import { RolesGuard } from '../rbac/guards/roles.guard';
 import {
+  CancelFollowUpDto,
   CreateCommunicationDto,
   CreateFollowUpDto,
   FollowUpQueryDto,
@@ -100,8 +101,9 @@ export class FollowUpsController {
   cancel(
     @CurrentUser('companyId') companyId: string,
     @Param('id') id: string,
+    @Body() dto: CancelFollowUpDto,
   ) {
-    return this.followUpsService.cancel(companyId, id);
+    return this.followUpsService.cancel(companyId, id, dto.cancelReason);
   }
 }
 

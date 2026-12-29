@@ -14,7 +14,6 @@ import { PaymentSettingsService } from './payment-settings.service';
 @ApiTags('Payment Settings')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
-@Roles('SUPER_ADMIN')
 @Controller('payment-settings')
 export class PaymentSettingsController {
   constructor(private readonly paymentSettingsService: PaymentSettingsService) {}

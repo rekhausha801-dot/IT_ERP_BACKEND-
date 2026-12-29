@@ -7,8 +7,36 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   Min,
+  ValidateIf,
+  registerDecorator,
+  ValidationOptions,
 } from 'class-validator';
+
+function IsTodayOrLater(validationOptions?: ValidationOptions) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: 'isTodayOrLater',
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: unknown) {
+          if (typeof value !== 'string' || !value) return false;
+          const d = new Date(value);
+          if (Number.isNaN(d.getTime())) return false;
+          const today = new Date();
+          today.setUTCHours(0, 0, 0, 0);
+          return d.getTime() >= today.getTime();
+        },
+        defaultMessage() {
+          return 'followUpDate must be today or later';
+        },
+      },
+    });
+  };
+}
 
 export class CreateFollowUpDto {
   @ApiProperty()
@@ -37,7 +65,9 @@ export class CreateFollowUpDto {
   assignedEmployeeId?: string;
 
   @ApiProperty({ example: '2026-12-20T10:00:00.000Z' })
+  @ValidateIf((o) => o.enquiryStatus !== 'Converted' && o.enquiryStatus !== 'Lost')
   @IsDateString()
+  @IsTodayOrLater()
   followUpDate!: string;
 
   @ApiPropertyOptional({ enum: FollowUpType, default: FollowUpType.CALL })
@@ -56,8 +86,9 @@ export class CreateFollowUpDto {
   notes?: string;
 
   @ApiPropertyOptional({ example: 'Approved' })
-  @IsOptional()
+  @ValidateIf((o) => o.enquiryStatus === 'Converted' || o.enquiryStatus === 'Lost')
   @IsString()
+  @IsNotEmpty({ message: 'outcome is required when status is Converted or Lost' })
   outcome?: string;
 }
 
@@ -83,7 +114,8 @@ export class UpdateFollowUpDto {
   assignedEmployeeId?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @ValidateIf((o) => o.enquiryStatus === 'Follow-up')
+  @IsNotEmpty({ message: 'followUpDate is required when status is Follow-up' })
   @IsDateString()
   followUpDate?: string;
 
@@ -109,8 +141,9 @@ export class UpdateFollowUpDto {
   status?: FollowUpStatus;
 
   @ApiPropertyOptional({ example: 'Approved' })
-  @IsOptional()
+  @ValidateIf((o) => o.enquiryStatus === 'Converted' || o.enquiryStatus === 'Lost')
   @IsString()
+  @IsNotEmpty({ message: 'outcome is required when status is Converted or Lost' })
   outcome?: string;
 }
 
@@ -148,8 +181,9 @@ export class FollowUpQueryDto {
   status?: FollowUpStatus;
 
   @ApiPropertyOptional({ example: 'Approved' })
-  @IsOptional()
+  @ValidateIf((o) => o.enquiryStatus === 'Converted' || o.enquiryStatus === 'Lost')
   @IsString()
+  @IsNotEmpty({ message: 'outcome is required when status is Converted or Lost' })
   outcome?: string;
 }
 
@@ -193,4 +227,12 @@ export class CreateCommunicationDto {
   @IsOptional()
   @IsDateString()
   communicationDate?: string;
+}
+
+export class CancelFollowUpDto {
+  @ApiProperty({ example: 'Client postponed project to next quarter' })
+  @IsString()
+  @IsNotEmpty({ message: 'cancelReason is required' })
+  @Matches(/\S/, { message: 'cancelReason must not be empty or whitespace only' })
+  cancelReason!: string;
 }

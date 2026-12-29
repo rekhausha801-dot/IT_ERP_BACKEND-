@@ -9,13 +9,22 @@ export class PrismaService
   private keepAliveTimer: NodeJS.Timeout | null = null;
 
   async onModuleInit(): Promise<void> {
-    await this.$connect();
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await this.$connect();
+        break;
+      } catch (err) {
+        if (attempt === maxAttempts) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    }
     // Keep Aiven PostgreSQL pooled connections from going idle and closing (P1017)
     this.keepAliveTimer = setInterval(() => {
       this.$queryRaw`SELECT 1`.catch(() => {
         this.$connect().catch(() => {});
       });
-    }, 45_000);
+    }, 30_000);
     this.keepAliveTimer.unref?.();
   }
 

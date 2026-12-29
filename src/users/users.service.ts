@@ -158,8 +158,42 @@ export class UsersService {
     return users.map((u) => this.mapUser(u));
   }
 
+  private async assertActorDominatesRole(
+    actor: AuthenticatedUser,
+    targetRoleId: string,
+    message: string,
+  ) {
+    if (this.normalizeRole(actor.roleName) === 'SUPER_ADMIN') {
+      return;
+    }
+    const [actorPerms, targetPerms] = await Promise.all([
+      this.prisma.rolePermission.findMany({
+        where: { roleId: actor.roleId },
+        include: { permission: { select: { module: true, action: true } } },
+      }),
+      this.prisma.rolePermission.findMany({
+        where: { roleId: targetRoleId },
+        include: { permission: { select: { module: true, action: true } } },
+      }),
+    ]);
+    const actorSet = new Set(
+      actorPerms.map((p) => `${p.permission.module}:${p.permission.action}`),
+    );
+    for (const tp of targetPerms) {
+      const key = `${tp.permission.module}:${tp.permission.action}`;
+      if (!actorSet.has(key)) {
+        throw new ForbiddenException(message);
+      }
+    }
+  }
+
   async create(companyId: string, actor: AuthenticatedUser, dto: CreateUserDto, ipAddress?: string | null) {
     await this.validateRoleAndBranch(companyId, actor, dto.roleId, dto.branchId);
+    await this.assertActorDominatesRole(
+      actor,
+      dto.roleId,
+      'Cannot create a user with a role that has permissions you do not hold',
+    );
 
     const existingEmail = await this.prisma.user.findUnique({
       where: { email: dto.email },
@@ -212,6 +246,21 @@ export class UsersService {
 
     if (this.isSuperAdminRole(existing.role) && this.normalizeRole(actor.roleName) !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Only SUPER_ADMIN can modify a SUPER_ADMIN user');
+    }
+    if (dto.roleId !== undefined && id === actor.id && this.normalizeRole(actor.roleName) !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('You cannot change your own role');
+    }
+    await this.assertActorDominatesRole(
+      actor,
+      existing.roleId,
+      'Cannot modify a user whose role has permissions you do not hold',
+    );
+    if (dto.roleId !== undefined) {
+      await this.assertActorDominatesRole(
+        actor,
+        dto.roleId,
+        'Cannot assign a role with permissions you do not hold',
+      );
     }
 
     const nextRole = await this.validateRoleAndBranch(companyId, actor, dto.roleId, dto.branchId);
@@ -307,6 +356,11 @@ export class UsersService {
     if (this.isSuperAdminRole(existing.role) && this.normalizeRole(actor.roleName) !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Only SUPER_ADMIN can reset password for a SUPER_ADMIN user');
     }
+    await this.assertActorDominatesRole(
+      actor,
+      existing.roleId,
+      'Cannot reset password for a user whose role has permissions you do not hold',
+    );
     if (!existing.email) {
       throw new BadRequestException('User does not have a registered email address');
     }

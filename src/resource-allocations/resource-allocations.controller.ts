@@ -48,6 +48,16 @@ export class ResourceAllocationsController {
     return this.resourceAllocationsService.findAll(user.companyId);
   }
 
+  @Get('employee-workload')
+  getEmployeeWorkload(@CurrentUser() user: any) {
+    assertAllowedRole(user);
+    return this.resourceAllocationsService.getEmployeeWorkload(
+      user.companyId,
+      user.id,
+      user.roleName,
+    );
+  }
+
   @Post()
   create(
     @CurrentUser() user: any,

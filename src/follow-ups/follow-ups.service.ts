@@ -366,11 +366,14 @@ export class FollowUpsService {
     });
   }
 
-  async cancel(companyId: string, id: string) {
+  async cancel(companyId: string, id: string, cancelReason: string) {
     await this.findOne(companyId, id);
     return this.prisma.followUp.update({
       where: { id },
-      data: { status: FollowUpStatus.CANCELLED },
+      data: {
+        status: FollowUpStatus.CANCELLED,
+        cancelReason: cancelReason.trim(),
+      },
     });
   }
 
