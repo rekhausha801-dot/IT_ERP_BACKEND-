@@ -45,7 +45,11 @@ export class ResourceAllocationsController {
   @Get()
   findAll(@CurrentUser() user: any) {
     assertAllowedRole(user);
-    return this.resourceAllocationsService.findAll(user.companyId);
+    return this.resourceAllocationsService.findAll(
+      user.companyId,
+      user.id,
+      user.roleName,
+    );
   }
 
   @Get('employee-workload')
@@ -64,7 +68,12 @@ export class ResourceAllocationsController {
     @Body() dto: CreateResourceAllocationDto,
   ) {
     assertAllowedRole(user);
-    return this.resourceAllocationsService.create(user.companyId, dto);
+    return this.resourceAllocationsService.create(
+      user.companyId,
+      dto,
+      user.id,
+      user.roleName,
+    );
   }
 
   @Patch(':id')
@@ -74,12 +83,23 @@ export class ResourceAllocationsController {
     @Body() dto: UpdateResourceAllocationDto,
   ) {
     assertAllowedRole(user);
-    return this.resourceAllocationsService.update(user.companyId, id, dto);
+    return this.resourceAllocationsService.update(
+      user.companyId,
+      id,
+      dto,
+      user.id,
+      user.roleName,
+    );
   }
 
   @Patch(':id/release')
   release(@CurrentUser() user: any, @Param('id') id: string) {
     assertAllowedRole(user);
-    return this.resourceAllocationsService.release(user.companyId, id);
+    return this.resourceAllocationsService.release(
+      user.companyId,
+      id,
+      user.id,
+      user.roleName,
+    );
   }
 }

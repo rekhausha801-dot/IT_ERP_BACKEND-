@@ -1,4 +1,10 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateMilestoneDto, UpdateMilestoneDto } from './dto/milestone.dto';
 
@@ -15,11 +21,42 @@ export class MilestonesService {
     }
   }
 
-  async findAll(companyId: string, projectId?: string) {
+  private isProjectManagerOnly(user?: { roleName?: string }): boolean {
+    return (
+      (user?.roleName || '').trim().toUpperCase().replace(/\s+/g, '_') ===
+      'PROJECT_MANAGER'
+    );
+  }
+
+  private assertPmProjectOwnership(
+    project: { managerId: string | null },
+    user?: { id?: string; roleName?: string },
+  ) {
+    if (this.isProjectManagerOnly(user) && user?.id && project.managerId !== user.id) {
+      throw new ForbiddenException('You can only access milestones of projects you manage');
+    }
+  }
+
+  async findAll(
+    companyId: string,
+    projectId?: string,
+    user?: { id?: string; roleName?: string },
+  ) {
+    const isPm = this.isProjectManagerOnly(user);
+    if (isPm && projectId) {
+      const proj = await this.prisma.project.findFirst({
+        where: { id: projectId, companyId },
+        select: { id: true, managerId: true },
+      });
+      if (!proj) throw new NotFoundException('Project not found for this company');
+      this.assertPmProjectOwnership(proj, user);
+    }
+
     return this.prisma.milestone.findMany({
       where: {
         companyId,
         ...(projectId ? { projectId } : {}),
+        ...(isPm && user?.id ? { project: { managerId: user.id } } : {}),
       },
       include: {
         project: { select: { id: true, code: true, name: true, startDate: true, deadline: true } },
@@ -29,13 +66,18 @@ export class MilestonesService {
     });
   }
 
-  async create(companyId: string, dto: CreateMilestoneDto) {
+  async create(
+    companyId: string,
+    dto: CreateMilestoneDto,
+    user?: { id?: string; roleName?: string },
+  ) {
     const project = await this.prisma.project.findFirst({
       where: { id: dto.projectId, companyId },
     });
     if (!project) {
       throw new NotFoundException('Project not found for this company');
     }
+    this.assertPmProjectOwnership(project, user);
 
     const dueDate = new Date(dto.dueDate);
     this.validateDueDateWithinProject(dueDate, project);
@@ -68,7 +110,12 @@ export class MilestonesService {
     });
   }
 
-  async update(companyId: string, id: string, dto: UpdateMilestoneDto) {
+  async update(
+    companyId: string,
+    id: string,
+    dto: UpdateMilestoneDto,
+    user?: { id?: string; roleName?: string },
+  ) {
     const existing = await this.prisma.milestone.findFirst({
       where: { id, companyId },
       include: { project: true },
@@ -76,6 +123,7 @@ export class MilestonesService {
     if (!existing) {
       throw new NotFoundException('Milestone not found for this company');
     }
+    this.assertPmProjectOwnership(existing.project, user);
 
     const dueDate = dto.dueDate ? new Date(dto.dueDate) : existing.dueDate;
     if (dto.dueDate) {
@@ -112,14 +160,22 @@ export class MilestonesService {
     });
   }
 
-  async remove(companyId: string, id: string) {
+  async remove(
+    companyId: string,
+    id: string,
+    user?: { id?: string; roleName?: string },
+  ) {
     const existing = await this.prisma.milestone.findFirst({
       where: { id, companyId },
-      include: { _count: { select: { tasks: true } } },
+      include: {
+        project: { select: { managerId: true } },
+        _count: { select: { tasks: true } },
+      },
     });
     if (!existing) {
       throw new NotFoundException('Milestone not found for this company');
     }
+    this.assertPmProjectOwnership(existing.project, user);
     if (existing._count.tasks > 0) {
       throw new BadRequestException('Cannot delete milestone that has existing tasks');
     }

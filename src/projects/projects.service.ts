@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -127,13 +128,20 @@ export class ProjectsService {
     return uniqueIds;
   }
 
-  async findAll(companyId: string, query: ProjectQueryDto) {
+  async findAll(
+    companyId: string,
+    query: ProjectQueryDto,
+    user?: { id?: string; roleName?: string },
+  ) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 50;
     const skip = (page - 1) * limit;
+    const roleNorm = (user?.roleName || '').trim().toUpperCase().replace(/\s+/g, '_');
+    const isPm = roleNorm === 'PROJECT_MANAGER';
 
     const where: Prisma.ProjectWhereInput = {
       companyId,
+      ...(isPm && user?.id ? { managerId: user.id } : {}),
       sourceEnquiry: {
         is: {
           companyId,
@@ -175,7 +183,11 @@ export class ProjectsService {
     };
   }
 
-  async findOne(companyId: string, id: string) {
+  async findOne(
+    companyId: string,
+    id: string,
+    user?: { id?: string; roleName?: string },
+  ) {
     const project = await this.prisma.project.findFirst({
       where: { id, companyId },
       include: {
@@ -186,6 +198,10 @@ export class ProjectsService {
       },
     });
     if (!project) throw new NotFoundException('Project not found');
+    const roleNorm = (user?.roleName || '').trim().toUpperCase().replace(/\s+/g, '_');
+    if (roleNorm === 'PROJECT_MANAGER' && user?.id && project.managerId !== user.id) {
+      throw new ForbiddenException('You can only access projects you manage');
+    }
     return project;
   }
 
@@ -323,8 +339,13 @@ export class ProjectsService {
     }
   }
 
-  async update(companyId: string, id: string, dto: UpdateProjectDto) {
-    const existing = await this.findOne(companyId, id);
+  async update(
+    companyId: string,
+    id: string,
+    dto: UpdateProjectDto,
+    user?: { id?: string; roleName?: string },
+  ) {
+    const existing = await this.findOne(companyId, id, user);
     await this.validateClientAndManager(companyId, dto.clientId, dto.managerId);
     const validMemberIds =
       dto.memberIds !== undefined
@@ -405,16 +426,25 @@ export class ProjectsService {
     return updated;
   }
 
-  async updateStatus(companyId: string, id: string, status: string) {
-    await this.findOne(companyId, id);
+  async updateStatus(
+    companyId: string,
+    id: string,
+    status: string,
+    user?: { id?: string; roleName?: string },
+  ) {
+    await this.findOne(companyId, id, user);
     return this.prisma.project.update({
       where: { id },
       data: { status, isActive: status !== 'Archived' },
     });
   }
 
-  async getMembers(companyId: string, projectId: string) {
-    await this.findOne(companyId, projectId);
+  async getMembers(
+    companyId: string,
+    projectId: string,
+    user?: { id?: string; roleName?: string },
+  ) {
+    await this.findOne(companyId, projectId, user);
     const members = await this.prisma.projectMember.findMany({
       where: { companyId, projectId },
       include: {
@@ -432,8 +462,12 @@ export class ProjectsService {
     return members.map((m) => m.employee);
   }
 
-  async archive(companyId: string, id: string) {
-    await this.findOne(companyId, id);
+  async archive(
+    companyId: string,
+    id: string,
+    user?: { id?: string; roleName?: string },
+  ) {
+    await this.findOne(companyId, id, user);
     return this.prisma.$transaction((tx) =>
       tx.project.update({
         where: { id },
@@ -447,8 +481,12 @@ export class ProjectsService {
     );
   }
 
-  async restore(companyId: string, id: string) {
-    await this.findOne(companyId, id);
+  async restore(
+    companyId: string,
+    id: string,
+    user?: { id?: string; roleName?: string },
+  ) {
+    await this.findOne(companyId, id, user);
     return this.prisma.$transaction((tx) =>
       tx.project.update({
         where: { id },

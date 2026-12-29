@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -108,9 +109,15 @@ export class ResourceAllocationsService {
     };
   }
 
-  async findAll(companyId: string) {
+  async findAll(companyId: string, userId?: string, roleName?: string) {
+    const roleNorm = (roleName || '').trim().toUpperCase().replace(/\s+/g, '_');
+    const isPm = roleNorm === 'PROJECT_MANAGER';
+
     const rows = await this.prisma.resourceAllocation.findMany({
-      where: { companyId },
+      where: {
+        companyId,
+        ...(isPm && userId ? { project: { managerId: userId } } : {}),
+      },
       include: {
         employee: {
           include: {
@@ -140,7 +147,12 @@ export class ResourceAllocationsService {
     return rows.map((r) => this.mapAllocation(r, activeTotalByEmployee));
   }
 
-  async create(companyId: string, dto: CreateResourceAllocationDto) {
+  async create(
+    companyId: string,
+    dto: CreateResourceAllocationDto,
+    userId?: string,
+    roleName?: string,
+  ) {
     const [employee, project] = await Promise.all([
       this.prisma.employee.findFirst({
         where: { id: dto.employeeId, companyId },
@@ -148,7 +160,7 @@ export class ResourceAllocationsService {
       }),
       this.prisma.project.findFirst({
         where: { id: dto.projectId, companyId },
-        select: { id: true },
+        select: { id: true, managerId: true },
       }),
     ]);
 
@@ -157,6 +169,10 @@ export class ResourceAllocationsService {
     }
     if (!project) {
       throw new NotFoundException('Project not found in this company');
+    }
+    const roleNorm = (roleName || '').trim().toUpperCase().replace(/\s+/g, '_');
+    if (roleNorm === 'PROJECT_MANAGER' && userId && project.managerId !== userId) {
+      throw new ForbiddenException('You can only allocate resources to projects you manage');
     }
 
     const startDate = new Date(dto.startDate);
@@ -217,12 +233,27 @@ export class ResourceAllocationsService {
     return this.mapAllocation(created, activeTotalByEmployee);
   }
 
-  async update(companyId: string, id: string, dto: UpdateResourceAllocationDto) {
+  async update(
+    companyId: string,
+    id: string,
+    dto: UpdateResourceAllocationDto,
+    userId?: string,
+    roleName?: string,
+  ) {
     const existing = await this.prisma.resourceAllocation.findFirst({
       where: { id, companyId },
+      include: { project: { select: { managerId: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Resource allocation not found');
+    }
+    const roleNorm = (roleName || '').trim().toUpperCase().replace(/\s+/g, '_');
+    if (
+      roleNorm === 'PROJECT_MANAGER' &&
+      userId &&
+      existing.project?.managerId !== userId
+    ) {
+      throw new ForbiddenException('You can only modify allocations for projects you manage');
     }
 
     const employeeId = dto.employeeId ?? existing.employeeId;
@@ -238,9 +269,12 @@ export class ResourceAllocationsService {
     if (dto.projectId && dto.projectId !== existing.projectId) {
       const proj = await this.prisma.project.findFirst({
         where: { id: dto.projectId, companyId },
-        select: { id: true },
+        select: { id: true, managerId: true },
       });
       if (!proj) throw new NotFoundException('Project not found in this company');
+      if (roleNorm === 'PROJECT_MANAGER' && userId && proj.managerId !== userId) {
+        throw new ForbiddenException('You can only allocate resources to projects you manage');
+      }
     }
 
     const startDate = dto.startDate ? new Date(dto.startDate) : existing.startDate;
@@ -306,12 +340,26 @@ export class ResourceAllocationsService {
     return this.mapAllocation(updated, activeTotalByEmployee);
   }
 
-  async release(companyId: string, id: string) {
+  async release(
+    companyId: string,
+    id: string,
+    userId?: string,
+    roleName?: string,
+  ) {
     const existing = await this.prisma.resourceAllocation.findFirst({
       where: { id, companyId },
+      include: { project: { select: { managerId: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Resource allocation not found');
+    }
+    const roleNorm = (roleName || '').trim().toUpperCase().replace(/\s+/g, '_');
+    if (
+      roleNorm === 'PROJECT_MANAGER' &&
+      userId &&
+      existing.project?.managerId !== userId
+    ) {
+      throw new ForbiddenException('You can only release allocations for projects you manage');
     }
 
     await this.prisma.resourceAllocation.update({
