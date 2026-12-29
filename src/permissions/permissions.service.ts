@@ -79,52 +79,50 @@ export class PermissionsService {
 
     const { start, end, targetDate } = this.getIstMonthBounds(body.date);
 
-    const monthlyCount = await this.prisma.permissionRequest.count({
-      where: {
-        companyId,
-        employeeId,
-        date: { gte: start, lte: end },
-        status: { in: ['PENDING', 'APPROVED'] },
-      },
-    });
-    if (monthlyCount >= 4) {
-      throw new BadRequestException(
-        'Monthly permission limit reached (maximum 4 per calendar month)',
-      );
-    }
-
-    const sameDay = await this.prisma.permissionRequest.findMany({
-      where: {
-        companyId,
-        employeeId,
-        date: targetDate,
-        status: { in: ['PENDING', 'APPROVED'] },
-      },
-    });
-    for (const existing of sameDay) {
-      const eFrom = this.parseTimeToMinutes(existing.fromTime);
-      const eTo = this.parseTimeToMinutes(existing.toTime);
-      if (fromMins < eTo && toMins > eFrom) {
+    const created = await this.prisma.$transaction(async (tx) => {
+      const monthlyCount = await tx.permissionRequest.count({
+        where: {
+          companyId,
+          employeeId,
+          date: { gte: start, lte: end },
+          status: 'APPROVED',
+        },
+      });
+      if (monthlyCount >= 4) {
         throw new BadRequestException(
-          `Overlapping permission request exists (${existing.fromTime} - ${existing.toTime})`,
+          'Monthly permission limit reached (maximum 4 approved per calendar month)',
         );
       }
-    }
 
-    const created = await this.prisma.permissionRequest.create({
-      data: {
-        companyId,
-        employeeId,
-        date: targetDate,
-        fromTime: body.fromTime,
-        toTime: body.toTime,
-        durationMinutes: computedDuration,
-        reason: body.reason.trim(),
-        status: 'PENDING',
-      },
-      include: {
-        employee: { select: { firstName: true, lastName: true, employeeCode: true } },
-      },
+      const existingSameDay = await tx.permissionRequest.findFirst({
+        where: {
+          companyId,
+          employeeId,
+          date: targetDate,
+          status: { in: ['PENDING', 'APPROVED'] },
+        },
+      });
+      if (existingSameDay) {
+        throw new BadRequestException(
+          'You already have a permission request for this date.',
+        );
+      }
+
+      return tx.permissionRequest.create({
+        data: {
+          companyId,
+          employeeId,
+          date: targetDate,
+          fromTime: body.fromTime,
+          toTime: body.toTime,
+          durationMinutes: computedDuration,
+          reason: body.reason.trim(),
+          status: 'PENDING',
+        },
+        include: {
+          employee: { select: { firstName: true, lastName: true, employeeCode: true } },
+        },
+      });
     });
 
     try {

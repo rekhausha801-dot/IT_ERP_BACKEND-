@@ -1,0 +1,1 @@
+ALTER TABLE "payroll_records" ADD COLUMN IF NOT EXISTS "payDate" TIMESTAMP(3);

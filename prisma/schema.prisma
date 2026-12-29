@@ -340,9 +340,10 @@ model Designation {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employees Employee[]
-  events    Event[]
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employees        Employee[]
+  events           Event[]
+  teamDesignations TeamDesignation[]
 
   @@unique([companyId, name])
   @@index([companyId])
@@ -584,12 +585,16 @@ model PayrollRecord {
   workingDays            Float     @default(26)
   paidDays               Float     @default(26)
   lopDays                Float     @default(0)
+  otherExpenses          Float     @default(0)
+  expenseNote            String?
+  advanceDeduction       Float     @default(0)
   reason                 String?
   status                 String    @default("Pending Approval")
   enteredBy              String?
   approvedBy             String?
   approvedAt             DateTime?
   disbursedAt            DateTime?
+  payDate                DateTime?
   paymentStatusChangedBy String?
   paymentStatusChangedAt DateTime?
   createdAt              DateTime  @default(now())
@@ -600,6 +605,42 @@ model PayrollRecord {
   @@map("payroll_records")
 }
 
+model EmployeeAdvance {
+  id               String           @id @default(uuid())
+  companyId        String
+  employeeId       String
+  advanceRequestId String?          @unique
+  amount           Float
+  startDate        DateTime
+  monthlyDeduction Float
+  status           String           @default("Active")
+  completedAt      DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  advanceRequest   AdvanceRequest?  @relation(fields: [advanceRequestId], references: [id], onDelete: SetNull)
+  payments         AdvancePayment[]
+
+  @@index([companyId, employeeId])
+  @@map("employee_advances")
+}
+
+model AdvancePayment {
+  id              String          @id @default(uuid())
+  advanceId       String
+  companyId       String
+  employeeId      String
+  payrollRecordId String?
+  month           String
+  amountDeducted  Float
+  balanceAfter    Float
+  createdAt       DateTime        @default(now())
+  advance         EmployeeAdvance @relation(fields: [advanceId], references: [id], onDelete: Cascade)
+
+  @@unique([advanceId, month])
+  @@index([companyId, employeeId, month])
+  @@map("advance_payments")
+}
+
 model Team {
   id           String   @id @default(uuid())
   companyId    String
@@ -608,13 +649,26 @@ model Team {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  company    Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  teamLeader Employee?  @relation("TeamLeader", fields: [teamLeaderId], references: [id], onDelete: SetNull)
-  members    Employee[] @relation("TeamMembers")
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  teamLeader       Employee?         @relation("TeamLeader", fields: [teamLeaderId], references: [id], onDelete: SetNull)
+  members          Employee[]        @relation("TeamMembers")
+  teamDesignations TeamDesignation[]
 
   @@unique([companyId, name])
   @@index([companyId])
   @@map("teams")
+}
+
+model TeamDesignation {
+  teamId        String
+  designationId String
+
+  team        Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  designation Designation @relation(fields: [designationId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, designationId])
+  @@index([designationId])
+  @@map("team_designations")
 }
 
 model AdvanceRequest {
@@ -627,7 +681,8 @@ model AdvanceRequest {
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  employee        Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  employeeAdvance EmployeeAdvance?
 
   @@index([companyId])
   @@index([employeeId])
