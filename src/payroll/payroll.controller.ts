@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   ForbiddenException,
@@ -180,6 +181,21 @@ export class PayrollController {
       throw new ForbiddenException('Only HR or Admin can edit payroll entries');
     }
     return this.payrollService.updateRecord(companyId, id, dto);
+  }
+
+  @Post('recalculate-drafts')
+  recalculateDrafts(
+    @CurrentUser('companyId') companyId: string,
+    @CurrentUser('roleName') role: string,
+    @Body() body: { month?: string },
+  ) {
+    if (!isHrOrAdminRole(role) && !isAdminOrFinanceRole(role)) {
+      throw new ForbiddenException('Only HR, Admin, or Finance can recalculate drafts');
+    }
+    if (!body?.month) {
+      throw new BadRequestException('month is required');
+    }
+    return this.payrollService.recalculateDraftsForCompany(companyId, body.month);
   }
 
   @Post('run')

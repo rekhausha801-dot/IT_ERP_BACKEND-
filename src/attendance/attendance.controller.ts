@@ -288,6 +288,16 @@ export class AttendanceController {
     return this.attendanceService.getMyHistory(employeeId, query);
   }
 
+  @Get('hr-register')
+  getHrRegister(
+    @CurrentUser('companyId') companyId: string,
+    @Query('date') date?: string,
+    @Query('search') search?: string,
+    @Query('departmentId') departmentId?: string,
+  ) {
+    return this.attendanceService.getHrRegister(companyId, { date, search, departmentId });
+  }
+
   @Get('admin/summary')
   getAdminSummary(
     @CurrentUser('companyId') companyId: string,

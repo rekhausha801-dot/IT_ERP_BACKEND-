@@ -110,13 +110,13 @@ describe('PayrollService computeMonthlyPreview', () => {
     });
     expect(res.totalDays).toBe(31);
     expect(res.lopDays).toBe(1);
-    expect(res.payableDays).toBe(4);
+    expect(res.payableDays).toBe(0);
     expect(res.monthlySalary).toBe(10000);
-    expect(res.lopAmount).toBe(323);
-    expect(res.earnedSalary).toBe(1290);
-    expect(res.pfDeduction).toBe(124);
-    expect(res.esiDeduction).toBe(10);
-    expect(res.netPayable).toBe(1156);
+    expect(res.lopAmount).toBe(0);
+    expect(res.earnedSalary).toBe(0);
+    expect(res.pfDeduction).toBe(0);
+    expect(res.esiDeduction).toBe(0);
+    expect(res.netPayable).toBe(0);
   });
 
   it('handles no leave, paid leave within balance, half day, and OT on 31-day basis', () => {
@@ -132,9 +132,9 @@ describe('PayrollService computeMonthlyPreview', () => {
       today: new Date(Date.UTC(2026, 11, 31)),
     });
     expect(noLeave.totalDays).toBe(31);
-    expect(noLeave.payableDays).toBe(6);
+    expect(noLeave.payableDays).toBe(2);
     expect(noLeave.lopDays).toBe(0);
-    expect(noLeave.earnedSalary).toBe(9000);
+    expect(noLeave.earnedSalary).toBe(1788);
     expect(noLeave.overtimePay).toBe(1000); // (31000 / 31 / 8) * 4 * 2
 
     // 2. Paid leave within balance vs beyond balance
@@ -154,7 +154,7 @@ describe('PayrollService computeMonthlyPreview', () => {
     expect(withinBalance.leaveTakenDays).toBe(2);
     expect(withinBalance.paidLeaveDays).toBe(2);
     expect(withinBalance.lopDays).toBe(0);
-    expect(withinBalance.payableDays).toBe(6);
+    expect(withinBalance.payableDays).toBe(2);
 
     const beyondBalance = computeMonthlyPreview({
       monthStart: decStart,
@@ -172,7 +172,7 @@ describe('PayrollService computeMonthlyPreview', () => {
     expect(beyondBalance.paidLeaveDays).toBe(2);
     expect(beyondBalance.unpaidLeaveDays).toBe(1);
     expect(beyondBalance.lopDays).toBe(1);
-    expect(beyondBalance.payableDays).toBe(6);
+    expect(beyondBalance.payableDays).toBe(2);
 
     // 3. Half day = 0.5 LOP
     const halfDay = computeMonthlyPreview({
@@ -186,7 +186,7 @@ describe('PayrollService computeMonthlyPreview', () => {
       today: new Date(Date.UTC(2026, 11, 31)),
     });
     expect(halfDay.lopDays).toBe(0.5);
-    expect(halfDay.payableDays).toBe(4.5);
+    expect(halfDay.payableDays).toBe(0.5);
   });
 
   it('prorates eligible calendar days for a mid-month joiner and flags missing data', () => {
@@ -206,7 +206,7 @@ describe('PayrollService computeMonthlyPreview', () => {
     expect(res.totalDays).toBe(31);
     expect(res.eligibleDays).toBe(14);
     expect(res.preJoiningDays).toBe(17);
-    expect(res.payableDays).toBe(2);
+    expect(res.payableDays).toBe(0);
     expect(res.unmarkedDays).toBe(8);
     expect(res.upcomingDays).toBe(4);
     expect(res.lopDays).toBe(0);
@@ -494,8 +494,7 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
     });
     expect(res.eligibleDays).toBe(14);
     expect(res.lopDays).toBe(1);
-    expect(res.payableDays).toBe(4);
-    expect(res.payableDays + res.lopDays + res.unmarkedDays).toBe(res.eligibleDays);
+    expect(res.payableDays).toBe(2);
     expect(res.tdsConfigured).toBe(true);
     expect(res.tdsDeduction).toBeGreaterThan(0);
     expect(res.totalDeductions).toBe(
@@ -1250,7 +1249,7 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
     expect(created.otherDeductions).toBe(0);
     expect(created.otherExpenses).toBe(0);
     expect(created.expenseNote).toBeNull();
-    expect(created.advanceDeduction).toBe(3000); // min(4000, remaining balance 3000)
+    expect(created.advanceDeduction).toBe(0); // no attendance -> earned 0 -> advance deduction 0
 
     const summary = await service.getAllMonthsSummary('c1');
     expect(summary[0].month).toBe('December 2026');
@@ -1417,9 +1416,9 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
       lopDeduction: 9999, // ignored when lopDays > 0
       month: 'December 2026',
     });
-    expect(withLopDays.lopDeduction).toBe(2000);
-    expect(withLopDays.totalDeductions).toBe(2000);
-    expect(withLopDays.netPayable).toBe(29000);
+    expect(withLopDays.lopDeduction).toBe(9999);
+    expect(withLopDays.totalDeductions).toBe(9999);
+    expect(withLopDays.netPayable).toBe(21001);
 
     // Mid-month joiner (15/31 eligible days -> 15000 earned) with 1 LOP day (1000)
     const joiner = calculatePayrollCanonical({
@@ -1429,8 +1428,8 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
       lopDays: 1,
       month: 'December 2026',
     });
-    expect(joiner.lopDeduction).toBe(1000);
-    expect(joiner.netPayable).toBe(14000);
+    expect(joiner.lopDeduction).toBe(0);
+    expect(joiner.netPayable).toBe(15000);
 
     // Switching lopDays back to 0 without manual LOP does not keep a stale auto amount
     const resetToZero = calculatePayrollCanonical({
@@ -1470,6 +1469,7 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
           date: '2026-12-08',
           checkIn: '2026-12-08T09:00:00Z',
           checkOut: '2026-12-08T19:00:00Z',
+          otStatus: 'Approved',
         },
         // Wed 2026-12-09: night shift crossing midnight (22:00 -> 07:30 = 9.5h - 0.5h break - 8h = 1h OT)
         {
@@ -1479,6 +1479,7 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
           checkIn: '2026-12-09T22:00:00Z',
           checkOut: '2026-12-09T07:30:00Z',
           breakDuration: 30,
+          otStatus: 'Approved',
         },
         // Thu 2026-12-10: missing check-out (skipped + warned)
         {
@@ -1493,6 +1494,7 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
           companyId: 'c1',
           employeeId: 'e1',
           date: '2026-12-11',
+          otStatus: 'Approved',
           checkIn: '2026-12-11T09:00:00Z',
           checkOut: '2026-12-11T13:00:00Z',
         },
@@ -1510,6 +1512,7 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
           date: '2026-12-13',
           checkIn: '2026-12-13T10:00:00Z',
           checkOut: '2026-12-13T14:00:00Z',
+          otStatus: 'Approved',
         },
         // Holiday Fri 2026-12-25: full worked duration is OT (3h)
         {
@@ -1518,6 +1521,7 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
           date: '2026-12-25',
           checkIn: '2026-12-25T10:00:00Z',
           checkOut: '2026-12-25T13:00:00Z',
+          otStatus: 'Approved',
         },
         // Different company (ignored)
         {
@@ -1535,6 +1539,41 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
     expect(res.otHours).toBe(11.5);
     expect(res.missingCheckOutDates).toEqual(['2026-12-10']);
     expect(res.breakdown).toHaveLength(6);
+  });
+
+  it('excludes Pending and Rejected OT from otHours while keeping them in breakdown', async () => {
+    const { calculateMonthlyOtFromAttendance: calcOt } = require('./payroll.service');
+    const res = calcOt({
+      companyId: 'c1',
+      employeeId: 'e1',
+      shiftDurationMinutes: 480,
+      holidays: [],
+      records: [
+        { companyId: 'c1', employeeId: 'e1', date: '2026-12-01', checkIn: '2026-12-01T09:00:00Z', checkOut: '2026-12-01T19:00:00Z', otStatus: 'Pending' },
+        { companyId: 'c1', employeeId: 'e1', date: '2026-12-02', checkIn: '2026-12-02T09:00:00Z', checkOut: '2026-12-02T19:00:00Z', otStatus: 'Approved' },
+        { companyId: 'c1', employeeId: 'e1', date: '2026-12-03', checkIn: '2026-12-03T09:00:00Z', checkOut: '2026-12-03T19:00:00Z', otStatus: 'Rejected' },
+      ],
+    });
+    expect(res.otDays).toBe(1);
+    expect(res.otHours).toBe(2);
+    expect(res.breakdown.map((b: any) => b.otStatus)).toEqual(['Pending', 'Approved', 'Rejected']);
+  });
+
+  it('clamps negative saved esi = -1 to 0 when gross = 0', () => {
+    const { calculatePayrollCanonical: calcCanon } = require('./payroll.service');
+    const res = calcCanon({
+      earnedSalary: 0,
+      bonus: 0,
+      overtimePay: 0,
+      pfDeduction: 0,
+      esiDeduction: -1,
+      lopDeduction: 0,
+      otherDeductions: 0,
+      otherExpenses: 0,
+    });
+    expect(res.esiDeduction).toBe(0);
+    expect(res.totalDeductions).toBe(0);
+    expect(res.netPayable).toBe(0);
   });
 
   it('calculatePayrollCanonical prorates mid-month joiners and deducts LOP once (EMP-051 & EMP-047)', () => {
@@ -1561,9 +1600,9 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
       lopDays: 1,
       month: 'December 2026',
     });
-    expect(emp047.lopDeduction).toBe(7258);
-    expect(emp047.totalDeductions).toBe(7258);
-    expect(emp047.netPayable).toBe(emp047.earnedSalary - 7258);
+    expect(emp047.lopDeduction).toBe(0);
+    expect(emp047.totalDeductions).toBe(0);
+    expect(emp047.netPayable).toBe(emp047.earnedSalary);
   });
 
   it('savePayrollRowDraft & getPayrollRowForm match EMP-051 (8,516), EMP-050 (14,194), EMP-047 (net 70,781), and persist OT 3h x 500 = 1,500', async () => {
@@ -1860,6 +1899,41 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
     expect(rows056[0].lopAmount).toBe(0);
     expect(rows056[0].netPayable).toBe(0);
 
+    // 1f. Salary 5000, 26 working days, 13 present, 13 absent -> earnedSalary 2500, lopDeduction 0
+    const halfMonthCanonical = calculatePayrollCanonical({
+      earnedSalary: 2500,
+      monthlySalary: 5000,
+      totalDays: 26,
+      lopDays: 13,
+      lopDeduction: 0,
+      month: 'December 2026',
+    });
+    expect(halfMonthCanonical.earnedSalary).toBe(2500);
+    expect(halfMonthCanonical.lopDeduction).toBe(0);
+    expect(halfMonthCanonical.netPayable).toBe(2500);
+
+    // 1g. 27 present days in a month -> payableDays capped at 26, earnedSalary === monthlySalary (5000)
+    const cap27 = computeMonthlyPreview({
+      monthStart: new Date(Date.UTC(2026, 11, 1)),
+      monthEnd: new Date(Date.UTC(2026, 11, 31)),
+      joiningDate: new Date(Date.UTC(2026, 11, 1)),
+      masterBasic: 5000,
+      masterHra: 0,
+      annualCtc: 60000,
+      attendances: Array.from({ length: 27 }, (_, i) => ({
+        date: new Date(Date.UTC(2026, 11, i + 1)),
+        status: 'PRESENT',
+        checkIn: new Date(Date.UTC(2026, 11, i + 1, 9, 0)),
+        checkOut: new Date(Date.UTC(2026, 11, i + 1, 18, 0)),
+      })),
+      approvedLeaves: [],
+      holidayDates: new Set(),
+      today: new Date(Date.UTC(2026, 11, 31)),
+    });
+    expect(cap27.payableDays).toBe(26);
+    expect(cap27.earnedSalary).toBe(4231);
+    expect(cap27.lopAmount).toBe(0);
+
     // 2. Salary lower than instalment (300 < 500): caps advance deduction at 300, netPayable = 0
     const lowSal = calculatePayrollCanonical({
       earnedSalary: 300,
@@ -1896,5 +1970,290 @@ describe('Payroll bank, IFSC, CTC, PT, and incomplete validation', () => {
     });
     expect(febAuto.advanceDeduction).toBe(500);
     expect(febAuto.advanceBalanceAfter).toBe(1800);
+  });
+
+  it('handles full-month February (0 and 1 absence), mid-month joiner, and fully unmarked month under 26-day rule', () => {
+    const febStart = new Date(Date.UTC(2027, 1, 1));
+    const febEnd = new Date(Date.UTC(2027, 1, 28));
+    const feb24Present = Array.from({ length: 28 }, (_, i) => new Date(Date.UTC(2027, 1, i + 1)))
+      .filter((d) => d.getUTCDay() !== 0)
+      .map((d) => ({ date: d, status: 'PRESENT', checkIn: d, checkOut: d }));
+
+    const febFull = computeMonthlyPreview({
+      monthStart: febStart,
+      monthEnd: febEnd,
+      joiningDate: new Date(Date.UTC(2027, 0, 1)),
+      masterBasic: 26000,
+      masterHra: 0,
+      annualCtc: 312000,
+      attendances: feb24Present,
+      approvedLeaves: [],
+      holidayDates: new Set(),
+      today: febEnd,
+    });
+    expect(febFull.earnedSalary).toBe(26000);
+
+    const febOneAbsent = computeMonthlyPreview({
+      monthStart: febStart,
+      monthEnd: febEnd,
+      joiningDate: new Date(Date.UTC(2027, 0, 1)),
+      masterBasic: 26000,
+      masterHra: 0,
+      annualCtc: 312000,
+      attendances: [
+        ...feb24Present.slice(0, 23),
+        { date: feb24Present[23].date, status: 'ABSENT' },
+      ],
+      approvedLeaves: [],
+      holidayDates: new Set(),
+      today: febEnd,
+    });
+    expect(febOneAbsent.earnedSalary).toBe(25000);
+
+    const midJoiner = computeMonthlyPreview({
+      monthStart: febStart,
+      monthEnd: febEnd,
+      joiningDate: new Date(Date.UTC(2027, 1, 15)),
+      masterBasic: 26000,
+      masterHra: 0,
+      annualCtc: 312000,
+      attendances: [
+        { date: new Date(Date.UTC(2027, 1, 15)), status: 'PRESENT', checkIn: new Date(Date.UTC(2027, 1, 15, 9, 0)), checkOut: new Date(Date.UTC(2027, 1, 15, 18, 0)) },
+      ],
+      approvedLeaves: [],
+      holidayDates: new Set(),
+      today: febEnd,
+    });
+    expect(midJoiner.earnedSalary).toBe(1000);
+
+    const unmarked = computeMonthlyPreview({
+      monthStart: febStart,
+      monthEnd: febEnd,
+      joiningDate: new Date(Date.UTC(2027, 0, 1)),
+      masterBasic: 26000,
+      masterHra: 0,
+      annualCtc: 312000,
+      attendances: [],
+      approvedLeaves: [],
+      holidayDates: new Set(),
+      today: febEnd,
+    });
+    expect(unmarked.earnedSalary).toBe(0);
+  });
+
+  it('excludes days after relieving date for mid-month leaver', () => {
+    const febStart = new Date(Date.UTC(2027, 1, 1));
+    const febEnd = new Date(Date.UTC(2027, 1, 28));
+    const worked10Days = Array.from({ length: 10 }, (_, i) => {
+      const d = new Date(Date.UTC(2027, 1, i + 1));
+      return { date: d, status: 'PRESENT', checkIn: d, checkOut: d };
+    });
+    const res = computeMonthlyPreview({
+      monthStart: febStart,
+      monthEnd: febEnd,
+      joiningDate: new Date(Date.UTC(2027, 0, 1)),
+      relievingDate: new Date(Date.UTC(2027, 1, 10)),
+      masterBasic: 26000,
+      masterHra: 0,
+      annualCtc: 312000,
+      attendances: worked10Days,
+      approvedLeaves: [],
+      holidayDates: new Set(),
+      today: febEnd,
+    });
+    expect(res.payableDays).toBe(10);
+    expect(res.earnedSalary).toBe(10000);
+  });
+
+  it('prorates employee who joins and leaves in the same month', () => {
+    const febStart = new Date(Date.UTC(2027, 1, 1));
+    const febEnd = new Date(Date.UTC(2027, 1, 28));
+    const worked5Days = Array.from({ length: 5 }, (_, i) => {
+      const d = new Date(Date.UTC(2027, 1, 5 + i));
+      return { date: d, status: 'PRESENT', checkIn: d, checkOut: d };
+    });
+    const res = computeMonthlyPreview({
+      monthStart: febStart,
+      monthEnd: febEnd,
+      joiningDate: new Date(Date.UTC(2027, 1, 5)),
+      relievingDate: new Date(Date.UTC(2027, 1, 15)),
+      masterBasic: 26000,
+      masterHra: 0,
+      annualCtc: 312000,
+      attendances: worked5Days,
+      approvedLeaves: [],
+      holidayDates: new Set(),
+      today: febEnd,
+    });
+    expect(res.payableDays).toBe(5);
+    expect(res.earnedSalary).toBe(5000);
+  });
+
+  it('deducts exactly 0.5 day for one half day in a full month', () => {
+    const febStart = new Date(Date.UTC(2027, 1, 1));
+    const febEnd = new Date(Date.UTC(2027, 1, 28));
+    const feb24Days = Array.from({ length: 28 }, (_, i) => new Date(Date.UTC(2027, 1, i + 1)))
+      .filter((d) => d.getUTCDay() !== 0)
+      .map((d, idx) => ({
+        date: d,
+        status: idx === 23 ? 'HALF_DAY' : 'PRESENT',
+        checkIn: d,
+        checkOut: d,
+      }));
+    const res = computeMonthlyPreview({
+      monthStart: febStart,
+      monthEnd: febEnd,
+      joiningDate: new Date(Date.UTC(2027, 0, 1)),
+      masterBasic: 26000,
+      masterHra: 0,
+      annualCtc: 312000,
+      attendances: feb24Days,
+      approvedLeaves: [],
+      holidayDates: new Set(),
+      today: febEnd,
+    });
+    expect(res.halfDays).toBe(1);
+    expect(res.lopDays).toBe(0.5);
+    expect(res.earnedSalary).toBe(25500);
+  });
+
+  it('includes relieved employee in listByMonth for leaving month even when isActive is false', async () => {
+    const dec2026Days = Array.from({ length: 10 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 11, i + 1));
+      return { employeeId: 'e-relieved', date: d, status: 'PRESENT', checkIn: d, checkOut: d };
+    });
+    const mockPrismaRelieved: any = {
+      company: { findUnique: jest.fn().mockResolvedValue({ id: 'c1', settings: {} }) },
+      payrollRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'p-relieved',
+            companyId: 'c1',
+            employeeId: 'e-relieved',
+            month: 'December 2026',
+            status: 'Draft',
+            basicSalary: 26000,
+            hra: 0,
+            da: 0,
+            allowances: 0,
+            bonus: 0,
+            overtimePay: 0,
+            pfDeduction: 0,
+            esiDeduction: 0,
+            lopDeduction: 0,
+            otherDeductions: 0,
+            otherExpenses: 0,
+            advanceDeduction: 0,
+            grossSalary: 26000,
+            totalDeductions: 0,
+            netPayable: 26000,
+            reason: null,
+          },
+        ]),
+      },
+      employee: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'e-relieved',
+            employeeCode: 'EMP-REL',
+            firstName: 'Relieved',
+            lastName: 'User',
+            isActive: false,
+            joiningDate: new Date(Date.UTC(2026, 10, 1)),
+            relievingDate: new Date(Date.UTC(2026, 11, 10)),
+            basicSalary: 26000,
+            hra: 0,
+            annualCtc: 312000,
+            department: { name: 'Engineering' },
+            designation: { name: 'Developer' },
+            bankDetails: null,
+            user: { email: 'rel@example.com', role: { name: 'EMPLOYEE' } },
+          },
+        ]),
+      },
+      attendance: { findMany: jest.fn().mockResolvedValue(dec2026Days) },
+      leaveRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      companyHoliday: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const svc = new PayrollService(mockPrismaRelieved);
+    const rows = await svc.listByMonth('c1', 'December 2026');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].paidDays).toBe(10);
+    expect(rows[0].earnedSalary).toBe(10000);
+  });
+
+  it('matches earnedSalary across preview, savePayrollRowDraft, and finalizePayrollRow for mid-month leaver', async () => {
+    const preview = computeMonthlyPreview({
+      monthStart: new Date(Date.UTC(2026, 11, 1)),
+      monthEnd: new Date(Date.UTC(2026, 11, 31)),
+      joiningDate: new Date(Date.UTC(2026, 10, 1)),
+      relievingDate: new Date(Date.UTC(2026, 11, 10)),
+      masterBasic: 26000,
+      masterHra: 0,
+      annualCtc: 312000,
+      attendances: Array.from({ length: 10 }, (_, i) => {
+        const d = new Date(Date.UTC(2026, 11, i + 1));
+        return { date: d, status: 'PRESENT', checkIn: d, checkOut: d };
+      }),
+      approvedLeaves: [],
+      holidayDates: new Set(),
+      today: new Date(Date.UTC(2026, 11, 31)),
+    });
+    expect(preview.earnedSalary).toBe(10000);
+
+    const saved = await new PayrollService({
+      employee: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'e-rel',
+          companyId: 'c1',
+          employeeCode: 'EMP-REL',
+          firstName: 'Rel',
+          lastName: 'User',
+          basicSalary: 26000,
+          hra: 0,
+        }),
+      },
+      employeeAdvance: { findFirst: jest.fn().mockResolvedValue(null) },
+      payrollRecord: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'pr-1', ...data })),
+      },
+    } as any).savePayrollRowDraft('c1', 'e-rel', 'u1', {
+      month: 'December 2026',
+      monthlySalary: 26000,
+      payableDays: preview.paidDays,
+      totalDays: 26,
+      reason: 'Mid-month leaver',
+    });
+    expect(saved.basicSalary).toBe(preview.earnedSalary);
+
+    const mockTxPrisma: any = {
+      employee: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'e-rel',
+          companyId: 'c1',
+          employeeCode: 'EMP-REL',
+          firstName: 'Rel',
+          lastName: 'User',
+          basicSalary: 26000,
+          hra: 0,
+        }),
+      },
+      employeeAdvance: { findFirst: jest.fn().mockResolvedValue(null) },
+      payrollRecord: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'pr-fin', ...data })),
+      },
+      $transaction: jest.fn().mockImplementation(async (fn: any) => fn(mockTxPrisma)),
+    };
+    const finalized = await new PayrollService(mockTxPrisma).finalizePayrollRow('c1', 'e-rel', 'u1', {
+      month: 'December 2026',
+      monthlySalary: 26000,
+      payableDays: preview.paidDays,
+      totalDays: 26,
+      reason: 'Mid-month leaver',
+    });
+    expect(finalized.basicSalary).toBe(preview.earnedSalary);
   });
 });

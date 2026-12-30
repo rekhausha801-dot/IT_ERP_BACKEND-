@@ -162,11 +162,11 @@ export class EmployeesController {
   @Patch(':id')
   @RequireModule('EMPLOYEE_MANAGEMENT')
   update(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body() dto: UpdateEmployeeDto,
   ) {
-    return this.employeesService.update(companyId, id, dto);
+    return this.employeesService.update(user.companyId, id, dto, user);
   }
 
   @Delete(':id')

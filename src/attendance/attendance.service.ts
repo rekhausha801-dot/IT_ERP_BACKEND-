@@ -69,6 +69,7 @@ export class AttendanceService {
       update: {
         checkIn: now,
         status: 'PRESENT',
+        source: 'Web Portal',
         location: dto.location,
         notes: dto.notes,
       },
@@ -197,6 +198,237 @@ export class AttendanceService {
       },
       orderBy: { date: 'desc' },
     });
+  }
+
+  async getHrRegister(
+    companyId: string,
+    opts?: { date?: string; search?: string; departmentId?: string },
+  ) {
+    const targetStr = opts?.date || new Date().toISOString().slice(0, 10);
+    const [y, m, d] = targetStr.split('-').map(Number);
+    const dayStart = new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0));
+    const dayEnd = new Date(Date.UTC(y, m - 1, d, 23, 59, 59, 999));
+
+    const now = new Date();
+    const todayStr = new Date(now.getTime() + 5.5 * 3600000).toISOString().slice(0, 10);
+    const isToday = targetStr === todayStr;
+    const nowIstMinutes = (now.getUTCHours() * 60 + now.getUTCMinutes() + 330) % 1440;
+
+    const [employees, attendances, approvedLeaves, holidays, empShifts, lastPresents] = await Promise.all([
+      this.prisma.employee.findMany({
+        where: {
+          companyId,
+          isActive: true,
+          OR: [{ joiningDate: null }, { joiningDate: { lte: dayEnd } }],
+          ...(opts?.departmentId ? { departmentId: opts.departmentId } : {}),
+        },
+        select: {
+          id: true,
+          employeeCode: true,
+          firstName: true,
+          lastName: true,
+          department: { select: { id: true, name: true } },
+        },
+        orderBy: { employeeCode: 'asc' },
+      }),
+      this.prisma.attendance.findMany({
+        where: { companyId, date: { gte: dayStart, lte: dayEnd } },
+        select: {
+          employeeId: true,
+          date: true,
+          checkIn: true,
+          checkOut: true,
+          status: true,
+          source: true,
+          location: true,
+          lunchDuration: true,
+          teaBreakDuration: true,
+          breakDuration: true,
+          otIn: true,
+          otOut: true,
+          otStatus: true,
+          otApprovedBy: true,
+          otApprovedAt: true,
+        },
+      }),
+      this.prisma.leaveRequest.findMany({
+        where: { companyId, status: 'APPROVED', startDate: { lte: dayEnd }, endDate: { gte: dayStart } },
+        select: { employeeId: true },
+      }),
+      this.prisma.companyHoliday.findMany({
+        where: { companyId, status: 'PUBLISHED', date: { gte: dayStart, lte: dayEnd } },
+        select: { name: true },
+      }),
+      this.prisma.employeeShift.findMany({
+        where: { companyId },
+        include: { shift: true },
+      }),
+      this.prisma.attendance.findMany({
+        where: { companyId, date: { lt: dayStart }, checkIn: { not: null } },
+        orderBy: { date: 'desc' },
+        select: { employeeId: true, date: true },
+      }),
+    ]);
+
+    const attMap = new Map(attendances.map((a) => [a.employeeId, a]));
+    const leaveSet = new Set(approvedLeaves.map((l) => l.employeeId));
+    const isHoliday = holidays.length > 0;
+    const isWeekOff = dayStart.getUTCDay() === 0;
+    const shiftMap = new Map(empShifts.map((s: any) => [s.employeeId, s.shift]));
+    const lastPresentMap = new Map<string, string>();
+    for (const lp of lastPresents) {
+      if (!lastPresentMap.has(lp.employeeId)) {
+        lastPresentMap.set(lp.employeeId, new Date(lp.date).toISOString().slice(0, 10));
+      }
+    }
+
+    const parseTimeToMinutes = (t?: string | null, fallback = 570) => {
+      if (!t) return fallback;
+      const [hh, mm] = t.split(':').map(Number);
+      return Number.isFinite(hh) && Number.isFinite(mm) ? hh * 60 + mm : fallback;
+    };
+
+    const search = (opts?.search || '').trim().toLowerCase();
+
+    const rows = employees
+      .map((emp) => {
+        const name = `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.employeeCode;
+        const shift = shiftMap.get(emp.id);
+        const shiftStartStr = shift?.startTime || '09:30';
+        const shiftEndStr = shift?.endTime || '18:30';
+        const graceMinutes = Number(shift?.graceMinutes ?? 10);
+        const shiftStartMin = parseTimeToMinutes(shiftStartStr, 570);
+        const shiftEndMin = parseTimeToMinutes(shiftEndStr, 1110);
+
+        const att = attMap.get(emp.id);
+        const dateStr = att?.date ? new Date(att.date).toISOString().slice(0, 10) : targetStr;
+        const checkIn = att?.checkIn ? new Date(att.checkIn) : null;
+        const checkOut = att?.checkOut ? new Date(att.checkOut) : null;
+
+        const lunchBreakMins = Number(att?.lunchDuration ?? 0);
+        const teaBreakMins = Number(att?.teaBreakDuration ?? 0);
+        const totalBreakMins = Number(
+          att?.breakDuration ?? lunchBreakMins + teaBreakMins,
+        );
+        const grossSec =
+          checkIn && checkOut
+            ? Math.max(0, Math.floor((checkOut.getTime() - checkIn.getTime()) / 1000))
+            : null;
+        const netSec =
+          grossSec !== null ? Math.max(0, grossSec - totalBreakMins * 60) : null;
+
+        let lateByMinutes = 0;
+        let isLate = false;
+        let status = 'Absent';
+
+        if (checkIn) {
+          const checkInIstMin = (checkIn.getUTCHours() * 60 + checkIn.getUTCMinutes() + 330) % 1440;
+          if (checkInIstMin > shiftStartMin + graceMinutes) {
+            lateByMinutes = checkInIstMin - shiftStartMin;
+            isLate = true;
+          }
+          if (checkOut) {
+            const netHoursNum = (netSec ?? 0) / 3600;
+            if (netHoursNum < 4) {
+              status = 'Absent';
+            } else if (netHoursNum < 8) {
+              status = 'Half Day';
+            } else {
+              status = 'Present';
+            }
+          } else {
+            status = isLate ? 'Late' : 'Present';
+          }
+        } else if (isHoliday) {
+          status = 'Holiday';
+        } else if (isWeekOff) {
+          status = 'Week Off';
+        } else if (leaveSet.has(emp.id)) {
+          status = 'On Leave';
+        } else if (isToday && nowIstMinutes < shiftEndMin) {
+          status = 'Not Checked In';
+        } else {
+          status = 'Absent';
+        }
+
+        const fmtMins = (m: number) => `${Math.floor(m / 60)}h ${m % 60}m`;
+        const otSec =
+          att?.otIn && att?.otOut
+            ? Math.max(
+                0,
+                Math.floor(
+                  (new Date(att.otOut).getTime() - new Date(att.otIn).getTime()) / 1000,
+                ),
+              )
+            : 0;
+        const grossHours = grossSec !== null ? fmtMins(Math.floor(grossSec / 60)) : '--';
+        const netHours = netSec !== null ? fmtMins(Math.floor(netSec / 60)) : '--';
+        const otHours = fmtMins(Math.floor(otSec / 60));
+        const overallHours =
+          netSec !== null || otSec > 0
+            ? fmtMins(Math.floor(((netSec ?? 0) + otSec) / 60))
+            : '--';
+        const otStatus =
+          att?.otStatus === 'Approved' || att?.otStatus === 'Rejected'
+            ? att.otStatus
+            : att?.otIn && !att?.otOut
+              ? 'In Progress'
+              : att?.otIn && att?.otOut
+                ? 'Pending'
+                : null;
+        const workingHours = overallHours;
+
+        return {
+          key: emp.id,
+          employeeId: emp.id,
+          employeeCode: emp.employeeCode,
+          date: dateStr,
+          source: att?.source || att?.location || null,
+          lunchBreakMins: Number(att?.lunchDuration ?? 0),
+          teaBreakMins: Number(att?.teaBreakDuration ?? 0),
+          totalBreakMins: Number(
+            att?.breakDuration ??
+              Number(att?.lunchDuration ?? 0) + Number(att?.teaBreakDuration ?? 0),
+          ),
+          otIn: att?.otIn ?? null,
+          otOut: att?.otOut ?? null,
+          otStatus,
+          otApprovedBy: att?.otApprovedBy ?? null,
+          otApprovedAt: att?.otApprovedAt ?? null,
+          grossHours,
+          netHours,
+          otHours,
+          overallHours,
+          name,
+          department: emp.department?.name || '--',
+          departmentId: emp.department?.id || null,
+          shift: `${shiftStartStr} - ${shiftEndStr}`,
+          shiftStart: shiftStartStr,
+          checkIn: checkIn ? checkIn.toISOString() : null,
+          checkOut: checkOut ? checkOut.toISOString() : null,
+          workingHours,
+          status,
+          lateByMinutes,
+          lastPresentDate: lastPresentMap.get(emp.id) || null,
+        };
+      })
+      .filter((r) =>
+        search
+          ? r.name.toLowerCase().includes(search) ||
+            r.employeeCode.toLowerCase().includes(search) ||
+            r.department.toLowerCase().includes(search)
+          : true,
+      );
+
+    const lateArrivals = rows.filter((r) => r.lateByMinutes > 0).sort((a, b) => b.lateByMinutes - a.lateByMinutes);
+    const absentees = rows.filter((r) => r.status === 'Absent');
+
+    return {
+      date: targetStr,
+      daily: rows,
+      lateArrivals,
+      absentees,
+    };
   }
 
   async getAdminSummary(companyId: string, dateStr?: string) {

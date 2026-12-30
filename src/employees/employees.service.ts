@@ -576,7 +576,7 @@ export class EmployeesService {
     };
   }
 
-  async update(companyId: string, id: string, dto: UpdateEmployeeDto) {
+  async update(companyId: string, id: string, dto: UpdateEmployeeDto, currentUser?: AuthenticatedUser) {
     const existing = await this.prisma.employee.findFirst({
       where: { id, companyId },
     });
@@ -1365,7 +1365,7 @@ export class EmployeesService {
       employeeCode: emp.employeeCode || '',
       email: emp.user?.email || emp.email || '',
       department: emp.department?.name || (emp as any).team?.name || '',
-      designation: emp.designation?.name || '',
+      designation: emp.designation?.name || (emp as any).jobRole || '',
       skills,
       phone: emp.phone || '',
       address: (emp as any).address?.currentAddress || '',

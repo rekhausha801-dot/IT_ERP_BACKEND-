@@ -228,12 +228,13 @@ export function calculatePayrollCanonical(input: CanonicalPayrollInput) {
   const currentMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const isFutureMonth = Boolean(monthStart && monthStart.getTime() > currentMonthStart.getTime());
 
-  const earnedSalary = Math.round(Number(input.earnedSalary || 0));
+  const earnedSalary = Math.max(0, Math.round(Number(input.earnedSalary || 0)));
   const bonus = Math.round(Number(input.bonus || 0));
   const overtimePay = Math.round(Number(input.overtimePay || 0));
-  const pfDeduction = Math.round(Number(input.pfDeduction || 0));
-  const esiDeduction = Math.round(Number(input.esiDeduction || 0));
-  const otherDeductions = Math.round(Number(input.otherDeductions || 0));
+  const pfDeduction = Math.max(0, Math.round(Number(input.pfDeduction || 0)));
+  const rawEsi = Math.max(0, Math.round(Number(input.esiDeduction || 0)));
+  const esiDeduction = earnedSalary + bonus + overtimePay <= 0 ? 0 : rawEsi;
+  const otherDeductions = Math.max(0, Math.round(Number(input.otherDeductions || 0)));
   const otherExpenses = Math.round(Number(input.otherExpenses || 0));
 
   const advAmt = Math.round(Number(input.advanceAmount || 0));
@@ -255,15 +256,7 @@ export function calculatePayrollCanonical(input: CanonicalPayrollInput) {
         : Math.min(advBalBefore, advMonthly)
       : 0;
 
-  const lopDays = Number(input.lopDays || 0);
-  const monthlySalary = Math.round(Number(input.monthlySalary || 0));
-  const totalDays = Number(input.totalDays || 31);
-  const lopDeduction =
-    earnedSalary <= 0
-      ? 0
-      : lopDays > 0 && monthlySalary > 0 && totalDays > 0
-        ? Math.round((monthlySalary * lopDays) / totalDays)
-        : Math.round(Number(input.lopDeduction || 0));
+  const lopDeduction = earnedSalary <= 0 ? 0 : Math.round(Number(input.lopDeduction || 0));
 
   const grossSalary = earnedSalary + bonus + overtimePay;
   const availableForAdvance = Math.max(
@@ -315,6 +308,7 @@ export interface OtBreakdownEntry {
   checkOut: string | null;
   workedHours: number;
   otHours: number;
+  otStatus?: string;
   isSunday: boolean;
   isHoliday: boolean;
 }
@@ -388,7 +382,13 @@ export function calculateMonthlyOtFromAttendance(params: {
         ? Math.max(0, workedMinutes)
         : Math.max(0, workedMinutes - Math.max(0, Number(params.shiftDurationMinutes || 480)));
 
-    if (otMin > 0) {
+    const dayOtStatus = list.some((r: any) => r.otStatus === 'Approved')
+      ? 'Approved'
+      : list.some((r: any) => r.otStatus === 'Rejected')
+        ? 'Rejected'
+        : 'Pending';
+
+    if (otMin > 0 && dayOtStatus === 'Approved') {
       otDays += 1;
       totalOtMinutes += otMin;
     }
@@ -399,6 +399,7 @@ export function calculateMonthlyOtFromAttendance(params: {
       checkOut: lastOut,
       workedHours: Math.round((workedMinutes / 60) * 100) / 100,
       otHours: Math.round((otMin / 60) * 100) / 100,
+      otStatus: dayOtStatus,
       isSunday,
       isHoliday,
     });
@@ -426,6 +427,7 @@ export function computeMonthlyPreview(params: {
   monthStart: Date;
   monthEnd: Date;
   joiningDate?: Date | null;
+  relievingDate?: Date | null;
   masterBasic: number;
   masterHra: number;
   masterAllowances?: number;
@@ -447,6 +449,9 @@ export function computeMonthlyPreview(params: {
 
   const joinTime = params.joiningDate
     ? Date.UTC(params.joiningDate.getUTCFullYear(), params.joiningDate.getUTCMonth(), params.joiningDate.getUTCDate())
+    : null;
+  const relieveTime = params.relievingDate
+    ? Date.UTC(params.relievingDate.getUTCFullYear(), params.relievingDate.getUTCMonth(), params.relievingDate.getUTCDate())
     : null;
 
   let totalDays = 0;
@@ -571,25 +576,32 @@ export function computeMonthlyPreview(params: {
   const isFutureMonth = params.monthStart.getTime() > todayStart;
   const lopDays = isFutureMonth ? 0 : absentDays + halfDays * 0.5 + unpaidLeaveDays;
   const leaveTakenDays = isFutureMonth ? 0 : paidLeaveDays + lopDays;
-  const payableDays = isFutureMonth
-    ? 0
-    : Math.max(0, eligibleDays - lopDays - unmarkedDays - upcomingDays);
+  const workingDaysInMonth = 26;
+  const payableDays = isFutureMonth ? 0 : Math.min(26, presentDays + halfDays * 0.5 + paidLeaveDays + paidHolidayDays);
   const paidDays = payableDays;
   const attendanceClosed = !isFutureMonth && upcomingDays === 0 && unmarkedDays === 0;
   const isProvisional = !attendanceClosed;
   const paidDaysBreakup = isFutureMonth
-    ? `Not started (0/${totalDays}; future month)`
-    : `Eligible ${eligibleDays} - LOP ${lopDays} = ${payableDays}/${totalDays} (Sundays ${eligibleWeeklyOffDays} & Holidays ${paidHolidayDays} paid; Unmarked ${unmarkedDays}, Upcoming ${upcomingDays})`;
+    ? `Not started (0/26; future month)`
+    : `Present ${presentDays + halfDays * 0.5} + Paid Leave ${paidLeaveDays} + Holiday ${paidHolidayDays} = ${payableDays}/26`;
 
   const masterAllowances = Number(params.masterAllowances || 0);
   const monthlySalary = params.masterBasic + params.masterHra + masterAllowances;
-  const lopAmount = payableDays <= 0 ? 0 : totalDays > 0 && lopDays > 0 ? Math.round((monthlySalary * lopDays) / totalDays) : 0;
-  const unmarkedLopPreview = totalDays > 0 && unmarkedDays > 0 ? Math.round((monthlySalary * unmarkedDays) / totalDays) : 0;
-  const preJoiningReduction = totalDays > 0 && preJoiningDays > 0 ? Math.round((monthlySalary * preJoiningDays) / totalDays) : 0;
+  const lopAmount = 0;
+  const unmarkedLopPreview = 0;
+  const preJoiningReduction = 0;
 
-  const earnedSalary = totalDays > 0 ? Math.round((monthlySalary * payableDays) / totalDays) : 0;
-  const basicSalary = totalDays > 0 ? Math.round((params.masterBasic * payableDays) / totalDays) : 0;
-  const allowances = totalDays > 0 ? Math.round((masterAllowances * payableDays) / totalDays) : 0;
+  const unpaidDays = lopDays + unmarkedDays;
+  const isMidMonthJoiner = preJoiningDays > 0;
+  const isMidMonthLeaver = relieveTime !== null && relieveTime < params.monthEnd.getTime();
+  const calcEarned = (monthlyVal: number) => {
+    if (isFutureMonth || payableDays <= 0) return 0;
+    if (isMidMonthJoiner || isMidMonthLeaver) return Math.round((monthlyVal / 26) * payableDays);
+    return Math.max(0, Math.round(monthlyVal - (monthlyVal / 26) * unpaidDays));
+  };
+  const earnedSalary = calcEarned(monthlySalary);
+  const basicSalary = calcEarned(params.masterBasic);
+  const allowances = calcEarned(masterAllowances);
   const hra = Math.max(0, earnedSalary - basicSalary - allowances);
   const overtimePay =
     totalDays > 0 && otHours > 0
@@ -1108,6 +1120,7 @@ export class PayrollService implements OnModuleInit {
             monthStart: bounds.start,
             monthEnd: bounds.end,
             joiningDate: emp?.joiningDate,
+            relievingDate: (emp as any)?.relievingDate,
             masterBasic: masterBasicSalary || 0,
             masterHra: masterHra || 0,
             annualCtc,
@@ -1270,6 +1283,7 @@ export class PayrollService implements OnModuleInit {
               monthStart: activeBounds.start,
               monthEnd: activeBounds.end,
               joiningDate: emp.joiningDate,
+          relievingDate: (emp as any).relievingDate,
               masterBasic: masterBasicSalary || 0,
               masterHra: masterHra || 0,
               annualCtc,
@@ -1504,6 +1518,7 @@ export class PayrollService implements OnModuleInit {
               monthStart,
               monthEnd,
               joiningDate: emp.joiningDate,
+          relievingDate: (emp as any).relievingDate,
               masterBasic,
               masterHra,
               annualCtc: emp.annualCtc ? Number(emp.annualCtc) : null,
@@ -2442,6 +2457,7 @@ export class PayrollService implements OnModuleInit {
           monthStart: bounds.start,
           monthEnd: bounds.end,
           joiningDate: emp.joiningDate,
+          relievingDate: (emp as any).relievingDate,
           masterBasic,
           masterHra,
           annualCtc: emp.annualCtc !== null && emp.annualCtc !== undefined ? Number(emp.annualCtc) : null,
@@ -2742,9 +2758,26 @@ export class PayrollService implements OnModuleInit {
     const otHours = existing && existing.otHours !== null && existing.otHours !== undefined ? Number(existing.otHours) : autoOtHours;
     const overtimePay = existing && existing.overtimePay !== null && existing.overtimePay !== undefined ? Number(existing.overtimePay) : autoOvertimePay;
 
-    const savedEsi = existing && existing.esiDeduction !== null && existing.esiDeduction !== undefined ? Number(existing.esiDeduction) : calc.esiDeduction;
-    const savedPf = existing && existing.pfDeduction !== null && existing.pfDeduction !== undefined ? Number(existing.pfDeduction) : calc.pfDeduction;
-    const savedEarned = existing && existing.basicSalary !== null && existing.basicSalary !== undefined ? Number(existing.basicSalary) : calc.earnedSalary;
+    const isDraftOrNew = !existing || existing.status === 'Draft' || existing.status === 'Not started';
+    const manualMeta = parseManualOverride(existing?.reason);
+    const savedEsi =
+      isDraftOrNew && manualMeta?.esiDeduction === undefined
+        ? calc.esiDeduction
+        : existing && existing.esiDeduction !== null && existing.esiDeduction !== undefined
+          ? Number(existing.esiDeduction)
+          : calc.esiDeduction;
+    const savedPf =
+      isDraftOrNew && manualMeta?.pfDeduction === undefined
+        ? calc.pfDeduction
+        : existing && existing.pfDeduction !== null && existing.pfDeduction !== undefined
+          ? Number(existing.pfDeduction)
+          : calc.pfDeduction;
+    const savedEarned =
+      isDraftOrNew && manualMeta?.earnedSalary === undefined
+        ? calc.earnedSalary
+        : existing && existing.basicSalary !== null && existing.basicSalary !== undefined
+          ? Number(existing.basicSalary)
+          : calc.earnedSalary;
     const savedBonus = existing ? Number(existing.bonus || 0) : 0;
     const savedOtherDed = existing ? Number(existing.otherDeductions || 0) : 0;
     const savedOtherExp = existing ? Number(existing.otherExpenses || 0) : 0;
@@ -2787,6 +2820,7 @@ export class PayrollService implements OnModuleInit {
       manualOverride: parseManualOverride(existing?.reason),
       reason: stripManualOverrideTag(existing?.reason)
         .replace(/\[(?:REVERTED_BY_[^\]]*|TEST_PAY|ADV_SKIP)\]/g, '')
+        .replace(/^(?:Auto-created monthly draft|Not started \(future month\))$/i, '')
         .replace(/Paid via ref[^\]]*$/i, '')
         .replace(/\s+/g, ' ')
         .trim(),
@@ -3117,13 +3151,38 @@ export class PayrollService implements OnModuleInit {
     return created;
   }
 
+  async recalculateDraftsForCompany(companyId: string, month: string) {
+    const rows = await this.listByMonth(companyId, month);
+    const draftRows = rows.filter((r: any) => r.id && (r.status === 'Draft' || r.status === 'Not started'));
+    let updatedCount = 0;
+    for (const r of draftRows) {
+      await (this.prisma as any).payrollRecord.update({
+        where: { id: r.id },
+        data: {
+          paidDays: r.paidDays,
+          workingDays: r.workingDays,
+          basicSalary: r.earnedSalary,
+          pfDeduction: r.pfDeduction,
+          esiDeduction: r.esiDeduction,
+          lopDeduction: r.lopDeduction,
+          advanceDeduction: r.advanceDeduction,
+          grossSalary: r.grossSalary,
+          totalDeductions: r.totalDeductions,
+          netPayable: r.netPayable,
+        },
+      });
+      updatedCount += 1;
+    }
+    return { success: true, month, updatedCount };
+  }
+
   async ensureMonthlyDraftsForCompany(companyId: string, monthLabel: string) {
     const cleanMonth = String(monthLabel || '').trim();
     if (!cleanMonth) throw new BadRequestException('Month is required');
 
     const activeEmployees = await this.prisma.employee.findMany({
       where: { companyId, isActive: true },
-      select: { id: true, basicSalary: true, hra: true },
+      select: { id: true, basicSalary: true, hra: true, joiningDate: true, annualCtc: true },
     });
 
     let createdCount = 0;
@@ -3160,22 +3219,61 @@ export class PayrollService implements OnModuleInit {
       const totalDays = !Number.isNaN(parsedTarget.getTime())
         ? new Date(Date.UTC(parsedTarget.getFullYear(), parsedTarget.getMonth() + 1, 0)).getUTCDate()
         : 31;
-      const payableDays = isFutureMonth ? 0 : totalDays;
-      const monthlySalary =
-        (emp.basicSalary !== null && emp.basicSalary !== undefined ? Number(emp.basicSalary) : 0) +
-        (emp.hra !== null && emp.hra !== undefined ? Number(emp.hra) : 0);
-      const calc = calculatePayrollFormTotals({
+      const monthStart = new Date(Date.UTC(parsedTarget.getFullYear(), parsedTarget.getMonth(), 1, 0, 0, 0, 0));
+      const monthEnd = new Date(Date.UTC(parsedTarget.getFullYear(), parsedTarget.getMonth() + 1, 0, 23, 59, 59, 999));
+      const [empAttendances, empLeaves, compHolidays, companySettings] = await Promise.all([
+        this.prisma.attendance?.findMany?.({
+          where: { companyId, employeeId: emp.id, date: { gte: monthStart, lte: monthEnd } },
+          select: { date: true, status: true, overtime: true, checkIn: true, checkOut: true },
+        }) ?? Promise.resolve([]),
+        this.prisma.leaveRequest?.findMany?.({
+          where: { companyId, employeeId: emp.id, status: 'APPROVED', startDate: { lte: monthEnd }, endDate: { gte: monthStart } },
+          select: { startDate: true, endDate: true, durationType: true, days: true, leaveType: true },
+        }) ?? Promise.resolve([]),
+        this.prisma.companyHoliday?.findMany?.({
+          where: { companyId, status: 'PUBLISHED', date: { gte: monthStart, lte: monthEnd } },
+          select: { date: true },
+        }) ?? Promise.resolve([]),
+        this.getCompanyPayrollSettings(companyId),
+      ]);
+      const holidayDates = new Set(compHolidays.map((h: any) => new Date(h.date).toISOString().slice(0, 10)));
+      const masterBasic = emp.basicSalary !== null && emp.basicSalary !== undefined ? Number(emp.basicSalary) : 0;
+      const masterHra = emp.hra !== null && emp.hra !== undefined ? Number(emp.hra) : 0;
+      const preview = isFutureMonth
+        ? null
+        : computeMonthlyPreview({
+            monthStart,
+            monthEnd,
+            joiningDate: emp.joiningDate,
+          relievingDate: (emp as any).relievingDate,
+            masterBasic,
+            masterHra,
+            annualCtc: emp.annualCtc !== null && emp.annualCtc !== undefined ? Number(emp.annualCtc) : null,
+            attendances: empAttendances,
+            approvedLeaves: empLeaves,
+            holidayDates,
+            settings: companySettings,
+          });
+      const payableDays = preview ? preview.paidDays : 0;
+      const monthlySalary = masterBasic + masterHra;
+      const calc = calculatePayrollCanonical({
+        earnedSalary: preview ? preview.earnedSalary : 0,
         monthlySalary,
-        payableDays,
-        totalDays,
-        masterBasic: emp.basicSalary !== null && emp.basicSalary !== undefined ? Number(emp.basicSalary) : undefined,
+        totalDays: preview ? preview.workingDays : totalDays,
+        lopDays: preview ? preview.lopDays : 0,
+        lopDeduction: preview ? preview.lopAmount : 0,
         bonus: 0,
+        overtimePay: 0,
+        pfDeduction: preview ? preview.pfDeduction : 0,
+        esiDeduction: preview ? preview.esiDeduction : 0,
         otherDeductions: 0,
         otherExpenses: 0,
         advanceAmount: activeAdv ? Number(activeAdv.amount || 0) : 0,
         advanceTotalPaid: alreadyPaid,
         advanceMonthlyDeduction: activeAdv ? Number(activeAdv.monthlyDeduction || 0) : 0,
-        advanceThisMonthDeduction: isFutureMonth ? 0 : carriedAdvance,
+        advanceStartDate: activeAdv ? activeAdv.startDate : null,
+        advanceThisMonthDeduction: isFutureMonth ? 0 : undefined,
+        month: cleanMonth,
       });
 
       await (this.prisma as any).payrollRecord.create({
@@ -3191,7 +3289,7 @@ export class PayrollService implements OnModuleInit {
           otherDeductions: 0,
           otherExpenses: 0,
           expenseNote: null,
-          advanceDeduction: isFutureMonth ? 0 : carriedAdvance,
+          advanceDeduction: isFutureMonth ? 0 : calc.advanceDeduction,
           grossSalary: calc.grossSalary,
           pfDeduction: calc.pfDeduction,
           esiDeduction: calc.esiDeduction,
@@ -3199,7 +3297,7 @@ export class PayrollService implements OnModuleInit {
           netPayable: calc.netPayable,
           paidDays: payableDays,
           workingDays: totalDays,
-          reason: isFutureMonth ? 'Not started (future month)' : 'Auto-created monthly draft',
+          reason: null,
           status: isFutureMonth ? 'Not started' : 'Draft',
         },
       });
@@ -3242,32 +3340,9 @@ export class PayrollService implements OnModuleInit {
 
   async onModuleInit() {
     try {
-      await this.runMonthlyAutoDraft();
+      // Auto-draft on startup disabled; payroll drafts are created only when HR clicks create.
     } catch (err: any) {
       this.logger.warn(`Startup monthly payroll draft catch-up skipped: ${err?.message || err}`);
-    }
-  }
-
-  @Cron('5 0 1 * *', { timeZone: 'Asia/Kolkata' })
-  async runMonthlyAutoDraft() {
-    const now = new Date();
-    const monthLabel = now.toLocaleString('en-US', {
-      month: 'long',
-      year: 'numeric',
-      timeZone: 'Asia/Kolkata',
-    });
-    try {
-      const companies = await this.prisma.company.findMany({ select: { id: true } });
-      for (const c of companies) {
-        try {
-          const res = await this.ensureMonthlyDraftsForCompany(c.id, monthLabel);
-          this.logger.log(`Auto-draft for ${monthLabel} (${c.id}): created=${res.createdCount}, skipped=${res.skippedCount}`);
-        } catch (innerErr: any) {
-          this.logger.warn(`Auto-draft failed for company ${c.id}: ${innerErr?.message || innerErr}`);
-        }
-      }
-    } catch (err: any) {
-      this.logger.warn(`Auto-draft failed to list companies: ${err?.message || err}`);
     }
   }
 }
