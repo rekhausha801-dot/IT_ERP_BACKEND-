@@ -1,0 +1,1 @@
+ALTER TABLE "attendances" ADD COLUMN IF NOT EXISTS "source" TEXT;

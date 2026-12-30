@@ -65,6 +65,11 @@ export class CreateEmployeeDto {
   @IsString()
   joiningDate?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  relievingDate?: string | null;
+
   @ApiPropertyOptional({ enum: EmploymentType })
   @IsOptional()
   @IsEnum(EmploymentType)

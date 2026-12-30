@@ -462,6 +462,10 @@ model Attendance {
   overtime         Float?
   notes            String?
   location         String?
+  source           String?
+  otStatus         String?
+  otApprovedBy     String?
+  otApprovedAt     DateTime?
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
