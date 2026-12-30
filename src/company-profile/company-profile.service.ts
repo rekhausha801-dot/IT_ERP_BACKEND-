@@ -52,8 +52,8 @@ export class CompanyProfileService {
       create: {
         companyId,
         ...payload,
-      },
-      update: payload,
+      } as any,
+      update: payload as any,
     });
   }
 }

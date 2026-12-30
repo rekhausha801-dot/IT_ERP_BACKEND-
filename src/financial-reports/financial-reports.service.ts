@@ -294,7 +294,7 @@ export class FinancialReportsService {
         status: paymentStatus,
       } = calculateInvoiceAgeingAndStatus({
         dueDate: row.dueDate,
-        nextPaymentDate: row.nextPaymentDate,
+        nextPaymentDate: (row as any).nextPaymentDate ?? null,
         totalAmount: invoiceAmount,
         paidAmount,
         recordStatus: row.status,
