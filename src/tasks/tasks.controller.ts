@@ -9,6 +9,7 @@ type AuthUser = {
   id: string;
   companyId: string;
   employeeId?: string | null;
+  email?: string;
   firstName?: string;
   lastName?: string;
   roleName?: string;
@@ -67,7 +68,10 @@ export class TasksController {
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateTaskDto) {
     const roleName = this.assertManagerRole(user);
-    const assignerName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Manager';
+    const assignerName =
+      `${user.firstName || ''} ${user.lastName || ''}`.trim() ||
+      user.email ||
+      'Manager';
     return this.tasksService.create(user.companyId, dto, assignerName, user.id, roleName);
   }
 
@@ -78,7 +82,10 @@ export class TasksController {
     @Body() dto: UpdateTaskDto,
   ) {
     const roleName = this.assertManagerRole(user);
-    const assignerName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Manager';
+    const assignerName =
+      `${user.firstName || ''} ${user.lastName || ''}`.trim() ||
+      user.email ||
+      'Manager';
     return this.tasksService.update(user.companyId, id, dto, assignerName, user.id, roleName);
   }
 }

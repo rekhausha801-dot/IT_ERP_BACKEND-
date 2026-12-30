@@ -404,6 +404,9 @@ export class TasksService {
       data: {
         ...(dto.milestoneId !== undefined ? { milestoneId: dto.milestoneId || null } : {}),
         ...(dto.assignedEmployeeId !== undefined ? { assignedEmployeeId: dto.assignedEmployeeId || null } : {}),
+        ...(assignedChanged
+          ? { assignedByName: dto.assignedEmployeeId ? assignerName : null }
+          : {}),
         ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
         ...(dto.status !== undefined ? { status: dto.status } : {}),
@@ -428,6 +431,7 @@ export class TasksService {
             email: true,
             user: { select: { email: true } },
           },
+
         },
       },
     });

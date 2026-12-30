@@ -914,6 +914,31 @@ export class EmployeesService {
     }));
   }
 
+  async getEmployeeOptions(companyId: string) {
+    const employees = await this.prisma.employee.findMany({
+      where: { companyId, isActive: true },
+      select: {
+        id: true,
+        employeeCode: true,
+        firstName: true,
+        lastName: true,
+        department: { select: { name: true } },
+        designation: { select: { name: true } },
+      },
+      orderBy: { employeeCode: 'asc' },
+    });
+
+    return employees.map((e) => ({
+      id: e.id,
+      employeeCode: e.employeeCode,
+      firstName: e.firstName,
+      lastName: e.lastName,
+      name: `${e.firstName} ${e.lastName}`.trim(),
+      department: e.department,
+      designation: e.designation,
+    }));
+  }
+
   private async syncTeamLeaderInTx(
     tx: any,
     companyId: string,

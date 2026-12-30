@@ -65,10 +65,30 @@ export class CreateFollowUpDto {
   assignedEmployeeId?: string;
 
   @ApiProperty({ example: '2026-12-20T10:00:00.000Z' })
-  @ValidateIf((o) => o.enquiryStatus !== 'Converted' && o.enquiryStatus !== 'Lost')
+  @ValidateIf(
+    (o) =>
+      o.enquiryStatus !== 'Converted' &&
+      o.enquiryStatus !== 'Lost' &&
+      o.enquiryStatus !== 'Cancelled' &&
+      o.status !== FollowUpStatus.CANCELLED,
+  )
   @IsDateString()
   @IsTodayOrLater()
   followUpDate!: string;
+
+  @ApiPropertyOptional({ enum: FollowUpStatus })
+  @IsOptional()
+  @IsEnum(FollowUpStatus)
+  status?: FollowUpStatus;
+
+  @ApiPropertyOptional()
+  @ValidateIf(
+    (o) =>
+      o.status === FollowUpStatus.CANCELLED || o.enquiryStatus === 'Cancelled',
+  )
+  @IsString()
+  @IsNotEmpty({ message: 'cancelReason is required when status is Cancelled' })
+  cancelReason?: string;
 
   @ApiPropertyOptional({ enum: FollowUpType, default: FollowUpType.CALL })
   @IsOptional()
@@ -86,9 +106,8 @@ export class CreateFollowUpDto {
   notes?: string;
 
   @ApiPropertyOptional({ example: 'Approved' })
-  @ValidateIf((o) => o.enquiryStatus === 'Converted' || o.enquiryStatus === 'Lost')
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'outcome is required when status is Converted or Lost' })
   outcome?: string;
 }
 
@@ -140,10 +159,18 @@ export class UpdateFollowUpDto {
   @IsEnum(FollowUpStatus)
   status?: FollowUpStatus;
 
-  @ApiPropertyOptional({ example: 'Approved' })
-  @ValidateIf((o) => o.enquiryStatus === 'Converted' || o.enquiryStatus === 'Lost')
+  @ApiPropertyOptional()
+  @ValidateIf(
+    (o) =>
+      o.status === FollowUpStatus.CANCELLED || o.enquiryStatus === 'Cancelled',
+  )
   @IsString()
-  @IsNotEmpty({ message: 'outcome is required when status is Converted or Lost' })
+  @IsNotEmpty({ message: 'cancelReason is required when status is Cancelled' })
+  cancelReason?: string;
+
+  @ApiPropertyOptional({ example: 'Approved' })
+  @IsOptional()
+  @IsString()
   outcome?: string;
 }
 
@@ -180,10 +207,18 @@ export class FollowUpQueryDto {
   @IsEnum(FollowUpStatus)
   status?: FollowUpStatus;
 
-  @ApiPropertyOptional({ example: 'Approved' })
-  @ValidateIf((o) => o.enquiryStatus === 'Converted' || o.enquiryStatus === 'Lost')
+  @ApiPropertyOptional()
+  @ValidateIf(
+    (o) =>
+      o.status === FollowUpStatus.CANCELLED || o.enquiryStatus === 'Cancelled',
+  )
   @IsString()
-  @IsNotEmpty({ message: 'outcome is required when status is Converted or Lost' })
+  @IsNotEmpty({ message: 'cancelReason is required when status is Cancelled' })
+  cancelReason?: string;
+
+  @ApiPropertyOptional({ example: 'Approved' })
+  @IsOptional()
+  @IsString()
   outcome?: string;
 }
 

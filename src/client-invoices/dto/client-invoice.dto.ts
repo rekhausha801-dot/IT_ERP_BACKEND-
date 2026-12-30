@@ -28,12 +28,11 @@ export class CreateClientInvoiceDto {
   @Min(0.01)
   subtotal!: number;
 
-  @IsOptional()
   @Type(() => Number)
-  @IsNumber()
+  @IsNumber({}, { message: 'GST % is required' })
   @Min(0)
-  @Max(40)
-  gstRate?: number;
+  @Max(100)
+  gstRate!: number;
 
   @IsOptional()
   @Type(() => Number)

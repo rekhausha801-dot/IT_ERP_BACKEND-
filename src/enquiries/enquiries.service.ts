@@ -67,7 +67,16 @@ export class EnquiriesService {
         skip,
         take: limit,
         include: {
-          client: { select: { id: true, code: true, name: true } },
+          client: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              phone: true,
+              relationshipManagerId: true,
+              relationshipManager: { select: { id: true, firstName: true, lastName: true } },
+            },
+          },
           assignedEmployee: {
             select: { id: true, employeeCode: true, firstName: true, lastName: true },
           },
@@ -91,7 +100,15 @@ export class EnquiriesService {
         OR: [{ id }, { code: id }],
       },
       include: {
-        client: { select: { id: true, code: true, name: true } },
+        client: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            relationshipManagerId: true,
+            relationshipManager: { select: { id: true, firstName: true, lastName: true } },
+          },
+        },
         assignedEmployee: {
           select: { id: true, employeeCode: true, firstName: true, lastName: true },
         },
@@ -158,7 +175,16 @@ export class EnquiriesService {
               status: EnquiryStatus.NEW,
             },
             include: {
-              client: { select: { id: true, code: true, name: true } },
+              client: {
+                select: {
+                  id: true,
+                  code: true,
+                  name: true,
+                  phone: true,
+                  relationshipManagerId: true,
+                  relationshipManager: { select: { id: true, firstName: true, lastName: true } },
+                },
+              },
               assignedEmployee: {
                 select: { id: true, employeeCode: true, firstName: true, lastName: true },
               },
@@ -222,7 +248,15 @@ export class EnquiriesService {
         ...(dto.status !== undefined ? { status: dto.status } : {}),
       },
       include: {
-        client: { select: { id: true, code: true, name: true } },
+        client: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            relationshipManagerId: true,
+            relationshipManager: { select: { id: true, firstName: true, lastName: true } },
+          },
+        },
         assignedEmployee: {
           select: { id: true, employeeCode: true, firstName: true, lastName: true },
         },
@@ -262,8 +296,8 @@ export class EnquiriesService {
                 enquiryId: existing.id,
                 followUpDate: existing.followUpDate ?? new Date(),
                 followUpType: 'CALL',
-                subject: existing.subject,
-                notes: existing.requirements ?? '',
+                subject: existing.requirements?.trim() || existing.subject,
+                notes: null,
                 status: 'PENDING',
                 createdBy: userId,
               },
@@ -353,7 +387,16 @@ export class EnquiriesService {
           status: EnquiryStatus.IN_PROGRESS,
         },
         include: {
-          client: { select: { id: true, code: true, name: true } },
+          client: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              phone: true,
+              relationshipManagerId: true,
+              relationshipManager: { select: { id: true, firstName: true, lastName: true } },
+            },
+          },
           convertedProject: true,
         },
       });

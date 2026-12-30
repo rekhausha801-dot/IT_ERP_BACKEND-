@@ -27,6 +27,11 @@ export class PerformanceController {
     return this.performanceService.findAll(user, reviewCycle);
   }
 
+  @Get('me')
+  findMyReview(@CurrentUser() user: AuthenticatedUser) {
+    return this.performanceService.findMyReview(user);
+  }
+
   @Put(':employeeId/review')
   @RequirePermission('performance', 'edit')
   reviewEmployee(
