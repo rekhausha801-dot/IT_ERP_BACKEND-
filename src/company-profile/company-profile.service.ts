@@ -26,10 +26,10 @@ export class CompanyProfileService {
   }
 
   async upsertProfile(companyId: string, dto: UpsertCompanyProfileDto) {
-    const gstin = dto.gstin.trim().toUpperCase();
-    const pan = dto.pan.trim().toUpperCase();
+    const gstin = dto.gstin?.trim().toUpperCase() || null;
+    const pan = dto.pan?.trim().toUpperCase() || null;
 
-    if (gstin.slice(2, 12) !== pan) {
+    if (gstin && pan && gstin.slice(2, 12) !== pan) {
       throw new BadRequestException('GSTIN characters 3–12 must match PAN');
     }
 

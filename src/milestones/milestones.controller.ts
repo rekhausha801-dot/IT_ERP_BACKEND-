@@ -17,6 +17,11 @@ export class MilestonesController {
     return this.milestonesService.findAll(user.companyId, projectId, user);
   }
 
+  @Get('stats')
+  getStats(@CurrentUser() user: AuthenticatedUser) {
+    return this.milestonesService.getStats(user.companyId, user);
+  }
+
   @Post()
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateMilestoneDto) {
     return this.milestonesService.create(user.companyId, dto, user);

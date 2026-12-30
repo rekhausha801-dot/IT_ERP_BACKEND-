@@ -11,7 +11,10 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { EnquiryStatus } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { CurrentUser } from '../common/decorators/current-user.decorator';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../common/decorators/current-user.decorator';
 import {
   CreateEnquiryDto,
   EnquiryQueryDto,
@@ -34,6 +37,11 @@ export class EnquiriesController {
     return this.enquiriesService.findAll(companyId, query);
   }
 
+  @Get('stats')
+  getStats(@CurrentUser('companyId') companyId: string) {
+    return this.enquiriesService.getStats(companyId);
+  }
+
   @Get(':id')
   findOne(
     @CurrentUser('companyId') companyId: string,
@@ -44,29 +52,35 @@ export class EnquiriesController {
 
   @Post()
   create(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateEnquiryDto,
   ) {
-    return this.enquiriesService.create(companyId, dto);
+    return this.enquiriesService.create(user.companyId, dto, user);
   }
 
   @Patch(':id')
   update(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body() dto: UpdateEnquiryDto,
   ) {
-    return this.enquiriesService.update(companyId, id, dto);
+    return this.enquiriesService.update(user.companyId, id, dto, user);
   }
 
   @Patch(':id/status')
   updateStatus(
-    @CurrentUser('companyId') companyId: string,
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body('status') status: EnquiryStatus,
+    @Body('projectManagerId') projectManagerId?: string,
   ) {
-    return this.enquiriesService.updateStatus(companyId, id, status, userId);
+    return this.enquiriesService.updateStatus(
+      user.companyId,
+      id,
+      status,
+      user,
+      projectManagerId,
+    );
   }
 
   @Patch(':id/assign')
@@ -84,9 +98,15 @@ export class EnquiriesController {
 
   @Post(':id/convert-to-project')
   convertToProject(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
+    @Body('projectManagerId') projectManagerId?: string,
   ) {
-    return this.enquiriesService.convertToProject(companyId, id);
+    return this.enquiriesService.convertToProject(
+      user.companyId,
+      id,
+      user,
+      projectManagerId,
+    );
   }
 }

@@ -1398,13 +1398,22 @@ export class EmployeesService {
   }
 
   async updateMyProfile(user: AuthenticatedUser, body: Record<string, any>) {
-    const allowed = new Set(['phone', 'address']);
+    const allowed = new Set(['phone', 'address', 'skills']);
     const extraKeys = Object.keys(body || {}).filter((k) => !allowed.has(k));
     if (extraKeys.length > 0) {
-      throw new BadRequestException(`Only phone and address can be updated. Disallowed: ${extraKeys.join(', ')}`);
+      throw new BadRequestException(`Only phone, address, and skills can be updated. Disallowed: ${extraKeys.join(', ')}`);
     }
     const phone = String(body?.phone || '').trim();
     const address = String(body?.address || '').trim();
+    const hasSkills = body?.skills !== undefined;
+    const technicalSkills = hasSkills
+      ? Array.isArray(body.skills)
+        ? body.skills.map((s: any) => String(s).trim()).filter(Boolean)
+        : String(body.skills ?? '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+      : undefined;
     const phoneRegex = /^\+?[0-9\s-]{8,15}$/;
     if (!phone || !phoneRegex.test(phone)) {
       throw new BadRequestException('Valid mobile number is required');
@@ -1426,6 +1435,7 @@ export class EmployeesService {
       where: { id: emp.id },
       data: {
         phone,
+        ...(hasSkills ? { technicalSkills } : {}),
         address: {
           upsert: {
             create: { currentAddress: address || null },

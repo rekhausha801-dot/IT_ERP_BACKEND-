@@ -16,13 +16,15 @@ export class ClientsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(companyId: string, query: ClientQueryDto) {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 50;
-    const skip = (page - 1) * limit;
+    const isNewOnly = query.newOnly === true;
+    const page = isNewOnly ? 1 : (query.page ?? 1);
+    const limit = isNewOnly ? undefined : (query.limit ?? 50);
+    const skip = limit !== undefined ? (page - 1) * limit : undefined;
 
     const where: Prisma.ClientWhereInput = {
       companyId,
       ...(query.status && query.status !== 'ALL' ? { status: query.status } : {}),
+      ...(isNewOnly ? { enquiries: { none: {} } } : {}),
       ...(query.search
         ? {
             OR: [
@@ -38,8 +40,8 @@ export class ClientsService {
     const [items, total] = await Promise.all([
       this.prisma.client.findMany({
         where,
-        skip,
-        take: limit,
+        ...(skip !== undefined ? { skip } : {}),
+        ...(limit !== undefined ? { take: limit } : {}),
         include: {
           relationshipManager: {
             select: { id: true, employeeCode: true, firstName: true, lastName: true },
@@ -104,10 +106,31 @@ export class ClientsService {
       };
     });
 
+    const effectiveLimit = limit ?? Math.max(total, 1);
     return {
       items: enrichedItems,
-      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      meta: { total, page, limit: effectiveLimit, totalPages: Math.ceil(total / effectiveLimit) },
     };
+  }
+
+  async getStats(companyId: string) {
+    const nowIst = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+    }).format(new Date());
+    const monthStart = new Date(`${nowIst}-01T00:00:00+05:30`);
+
+    const [total, active, inactive, newThisMonth] = await Promise.all([
+      this.prisma.client.count({ where: { companyId } }),
+      this.prisma.client.count({ where: { companyId, status: 'Active' } }),
+      this.prisma.client.count({ where: { companyId, status: 'Inactive' } }),
+      this.prisma.client.count({
+        where: { companyId, createdAt: { gte: monthStart } },
+      }),
+    ]);
+
+    return { total, active, inactive, newThisMonth };
   }
 
   async findOne(companyId: string, id: string) {
@@ -125,17 +148,6 @@ export class ClientsService {
   }
 
   async create(companyId: string, dto: CreateClientDto) {
-    if (dto.relationshipManagerId) {
-      const emp = await this.prisma.employee.findFirst({
-        where: { id: dto.relationshipManagerId, companyId, isActive: true },
-      });
-      if (!emp) {
-        throw new BadRequestException(
-          'Relationship manager not found or inactive in your company',
-        );
-      }
-    }
-
     const maxAttempts = 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
@@ -171,7 +183,6 @@ export class ClientsService {
               state: dto.state,
               country: dto.country ?? 'India',
               pincode: dto.pincode,
-              relationshipManagerId: dto.relationshipManagerId ?? null,
               status: dto.status ?? 'Active',
               isActive: (dto.status ?? 'Active') === 'Active',
             },
@@ -202,17 +213,6 @@ export class ClientsService {
     });
     if (!existing) throw new NotFoundException('Client not found');
 
-    if (dto.relationshipManagerId) {
-      const emp = await this.prisma.employee.findFirst({
-        where: { id: dto.relationshipManagerId, companyId, isActive: true },
-      });
-      if (!emp) {
-        throw new BadRequestException(
-          'Relationship manager not found or inactive in your company',
-        );
-      }
-    }
-
     return this.prisma.client.update({
       where: { id },
       data: {
@@ -228,9 +228,6 @@ export class ClientsService {
         ...(dto.state !== undefined ? { state: dto.state } : {}),
         ...(dto.country !== undefined ? { country: dto.country } : {}),
         ...(dto.pincode !== undefined ? { pincode: dto.pincode } : {}),
-        ...(dto.relationshipManagerId !== undefined
-          ? { relationshipManagerId: dto.relationshipManagerId }
-          : {}),
         ...(dto.status !== undefined
           ? { status: dto.status, isActive: dto.status === 'Active' }
           : {}),

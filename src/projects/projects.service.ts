@@ -139,26 +139,39 @@ export class ProjectsService {
     const roleNorm = (user?.roleName || '').trim().toUpperCase().replace(/\s+/g, '_');
     const isPm = roleNorm === 'PROJECT_MANAGER';
 
+    const visibilityFilter: Prisma.ProjectWhereInput = {
+      OR: [
+        { sourceEnquiry: null },
+        {
+          sourceEnquiry: {
+            is: {
+              companyId,
+              status: 'CONVERTED',
+            },
+          },
+        },
+      ],
+    };
+
     const where: Prisma.ProjectWhereInput = {
       companyId,
       ...(isPm && user?.id ? { managerId: user.id } : {}),
-      sourceEnquiry: {
-        is: {
-          companyId,
-          status: 'CONVERTED',
-        },
-      },
+      AND: [
+        visibilityFilter,
+        ...(query.search
+          ? [
+              {
+                OR: [
+                  { name: { contains: query.search, mode: 'insensitive' as const } },
+                  { code: { contains: query.search, mode: 'insensitive' as const } },
+                  { client: { name: { contains: query.search, mode: 'insensitive' as const } } },
+                ],
+              },
+            ]
+          : []),
+      ],
       ...(query.status && query.status !== 'ALL' ? { status: query.status } : {}),
       ...(query.clientId ? { clientId: query.clientId } : {}),
-      ...(query.search
-        ? {
-          OR: [
-            { name: { contains: query.search, mode: 'insensitive' } },
-            { code: { contains: query.search, mode: 'insensitive' } },
-            { client: { name: { contains: query.search, mode: 'insensitive' } } },
-          ],
-        }
-        : {}),
     };
 
     const [items, total] = await Promise.all([
@@ -181,6 +194,47 @@ export class ProjectsService {
     return {
       items,
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
+  async getStats(
+    companyId: string,
+    user?: { id?: string; roleName?: string },
+  ) {
+    const roleNorm = (user?.roleName || '').trim().toUpperCase().replace(/\s+/g, '_');
+    const isPm = roleNorm === 'PROJECT_MANAGER';
+
+    const where: Prisma.ProjectWhereInput = {
+      companyId,
+      ...(isPm && user?.id ? { managerId: user.id } : {}),
+      OR: [
+        { sourceEnquiry: null },
+        {
+          sourceEnquiry: {
+            is: {
+              companyId,
+              status: 'CONVERTED',
+            },
+          },
+        },
+      ],
+    };
+
+    const [total, active, completed, agg] = await Promise.all([
+      this.prisma.project.count({ where }),
+      this.prisma.project.count({ where: { ...where, status: 'Active' } }),
+      this.prisma.project.count({ where: { ...where, status: 'Completed' } }),
+      this.prisma.project.aggregate({
+        where,
+        _sum: { projectValue: true },
+      }),
+    ]);
+
+    return {
+      total,
+      active,
+      completed,
+      totalValue: Number(agg._sum.projectValue ?? 0),
     };
   }
 
@@ -220,36 +274,87 @@ export class ProjectsService {
     return project;
   }
 
+  async createInTx(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    data: {
+      clientId: string;
+      name: string;
+      description?: string | null;
+      managerId?: string | null;
+      teamLeaderId?: string | null;
+      startDate?: Date | null;
+      status?: string;
+      priority?: string;
+      paymentStatus?: string;
+    },
+  ) {
+    await tx.$executeRaw`
+      SELECT pg_advisory_xact_lock(hashtext(${companyId}))
+    `;
+
+    const lastProject = await tx.project.findFirst({
+      where: { companyId, code: { startsWith: 'PRJ-' } },
+      orderBy: { code: 'desc' },
+      select: { code: true },
+    });
+
+    const lastNum = lastProject?.code
+      ? parseInt(lastProject.code.replace('PRJ-', ''), 10) || 0
+      : 0;
+    const nextCode = `PRJ-${String(lastNum + 1).padStart(4, '0')}`;
+
+    return tx.project.create({
+      data: {
+        companyId,
+        code: nextCode,
+        clientId: data.clientId,
+        managerId: data.managerId ?? null,
+        teamLeaderId: data.teamLeaderId ?? null,
+        name: data.name.trim(),
+        description: data.description?.trim() || null,
+        startDate: data.startDate ?? null,
+        status: data.status ?? 'Active',
+        priority: data.priority ?? 'Medium',
+        paymentStatus: data.paymentStatus ?? 'Pending',
+        isActive: (data.status ?? 'Active') !== 'Archived',
+      },
+      include: {
+        client: { select: { id: true, code: true, name: true } },
+        manager: { select: { id: true, firstName: true, lastName: true } },
+        teamLeader: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
+        projectMembers: this.projectMembersInclude,
+      },
+    });
+  }
+
   async create(companyId: string, dto: CreateProjectDto) {
+    if (dto.enquiryId && !dto.managerId) {
+      throw new BadRequestException(
+        'Project Manager is required when converting an enquiry to a project',
+      );
+    }
     await this.validateClientAndManager(companyId, dto.clientId, dto.managerId);
     const validMemberIds = await this.validateMemberIds(companyId, dto.memberIds);
-
-    if (dto.enquiryId) {
-      const enquiry = await this.prisma.enquiry.findFirst({
-        where: { id: dto.enquiryId, companyId },
-      });
-      if (!enquiry) {
-        throw new BadRequestException('Enquiry not found in your company');
-      }
-      if (enquiry.convertedProjectId) {
-        throw new ConflictException('Enquiry is already registered as a Project');
-      }
-      const latestFollowUp = await this.prisma.followUp.findFirst({
-        where: { companyId, enquiryId: dto.enquiryId },
-        orderBy: { createdAt: 'desc' },
-        select: { outcome: true },
-      });
-      if (!latestFollowUp || latestFollowUp.outcome !== 'Approved') {
-        throw new BadRequestException(
-          'Enquiry is not eligible for registration: latest follow-up outcome must be Approved',
-        );
-      }
-    }
 
     const maxAttempts = 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         const createdProject = await this.prisma.$transaction(async (tx) => {
+          if (dto.enquiryId) {
+            const lockedEnq = await tx.$queryRaw<
+              Array<{ id: string; convertedProjectId: string | null }>
+            >`SELECT id, "convertedProjectId" FROM enquiries WHERE id = ${dto.enquiryId} AND "companyId" = ${companyId} FOR UPDATE`;
+            if (!lockedEnq.length) {
+              throw new BadRequestException('Enquiry not found in your company');
+            }
+            if (lockedEnq[0].convertedProjectId) {
+              throw new ConflictException(
+                'Enquiry is already registered as a Project',
+              );
+            }
+          }
+
           await tx.$executeRaw`
             SELECT pg_advisory_xact_lock(hashtext(${companyId}))
           `;
@@ -324,6 +429,27 @@ export class ProjectsService {
               data: {
                 status: 'CONVERTED',
                 convertedProjectId: project.id,
+              },
+            });
+            await tx.followUp.updateMany({
+              where: {
+                companyId,
+                enquiryId: dto.enquiryId,
+                status: 'PENDING',
+              },
+              data: {
+                status: 'COMPLETED',
+                projectId: project.id,
+              },
+            });
+            await tx.followUp.updateMany({
+              where: {
+                companyId,
+                enquiryId: dto.enquiryId,
+                projectId: null,
+              },
+              data: {
+                projectId: project.id,
               },
             });
           }

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { calculateInvoiceAgeingAndStatus } from '../common/utils/invoice-overdue.util';
 import { calculateAgeing } from '../accounts-receivable/accounts-receivable.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueryFinancialReportsDto } from './dto/financial-reports.dto';
@@ -286,23 +287,19 @@ export class FinancialReportsService {
         (sum, p) => sum + Number(p.amountReceived ?? 0),
         0,
       );
-      const receivableAmount = Math.max(
-        0,
-        Number((invoiceAmount - paidAmount).toFixed(2)),
-      );
-      const { daysOverdue, ageingBucket } = calculateAgeing(
-        row.dueDate,
+      const {
         receivableAmount,
+        daysOverdue,
+        ageingBucket,
+        status: paymentStatus,
+      } = calculateInvoiceAgeingAndStatus({
+        dueDate: row.dueDate,
+        nextPaymentDate: row.nextPaymentDate,
+        totalAmount: invoiceAmount,
+        paidAmount,
+        recordStatus: row.status,
         todayStr,
-      );
-
-      let paymentStatus = 'Unpaid';
-      if (receivableAmount <= 0) paymentStatus = 'Paid';
-      else if (typeof daysOverdue === 'number' && daysOverdue > 0) {
-        paymentStatus = 'Overdue';
-      } else if (paidAmount > 0) {
-        paymentStatus = 'Partially Paid';
-      }
+      });
 
       return {
         id: row.id,

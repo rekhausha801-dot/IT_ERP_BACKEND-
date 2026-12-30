@@ -38,6 +38,11 @@ export class ProjectsController {
     return this.projectsService.findAll(user.companyId, query, user);
   }
 
+  @Get('stats')
+  getStats(@CurrentUser() user: AuthenticatedUser) {
+    return this.projectsService.getStats(user.companyId, user);
+  }
+
   @Get('managers')
   @UseGuards(RolesGuard)
   @Roles('SUPER_ADMIN', 'ADMIN', 'PROJECT_MANAGER', 'CLIENT_RELATIONSHIP_MANAGER')

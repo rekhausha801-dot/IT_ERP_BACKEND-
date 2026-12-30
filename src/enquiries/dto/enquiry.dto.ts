@@ -109,6 +109,11 @@ export class UpdateEnquiryDto {
   @IsOptional()
   @IsEnum(EnquiryStatus)
   status?: EnquiryStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  projectManagerId?: string;
 }
 
 export class EnquiryQueryDto {
@@ -133,4 +138,9 @@ export class EnquiryQueryDto {
   @IsOptional()
   @IsEnum(EnquiryStatus)
   status?: EnquiryStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  projectManagerId?: string;
 }

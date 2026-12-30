@@ -41,6 +41,11 @@ export class FollowUpsController {
     return this.followUpsService.findAll(companyId, query);
   }
 
+  @Get('stats')
+  getStats(@CurrentUser('companyId') companyId: string) {
+    return this.followUpsService.getStats(companyId);
+  }
+
   @Get('upcoming')
   findUpcoming(@CurrentUser('companyId') companyId: string) {
     return this.followUpsService.findUpcoming(companyId);
@@ -64,16 +69,16 @@ export class FollowUpsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateFollowUpDto,
   ) {
-    return this.followUpsService.create(user.companyId, user.id, dto);
+    return this.followUpsService.create(user.companyId, user.id, dto, user);
   }
 
   @Patch(':id')
   update(
-    @CurrentUser('companyId') companyId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body() dto: UpdateFollowUpDto,
   ) {
-    return this.followUpsService.update(companyId, id, dto);
+    return this.followUpsService.update(user.companyId, id, dto, user);
   }
 
   @Patch(':id/assign')

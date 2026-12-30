@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateClientInvoiceDto } from './dto/client-invoice.dto';
 import { getNextFinancialYearInvoiceNumber } from './invoice-number.helper';
+import { calculateInvoiceAgeingAndStatus } from '../common/utils/invoice-overdue.util';
 
 function getKolkataTodayString(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -45,21 +46,17 @@ export class ClientInvoicesService {
     const paidAmount = (row.payments ?? [])
       .filter((p: any) => p.status !== 'Cancelled')
       .reduce((sum: number, p: any) => sum + Number(p.amountReceived ?? 0), 0);
-    const pendingAmount = Math.max(0, totalAmount - paidAmount);
-
-    const dueStr = row.dueDate.toISOString().slice(0, 10);
-    const todayStr = getKolkataTodayString();
-
-    let computedStatus = 'Unpaid';
-    if (row.status === 'Cancelled') {
-      computedStatus = 'Cancelled';
-    } else if (paidAmount >= totalAmount && totalAmount > 0) {
-      computedStatus = 'Paid';
-    } else if (dueStr < todayStr) {
-      computedStatus = 'Overdue';
-    } else if (paidAmount > 0) {
-      computedStatus = 'Partially Paid';
-    }
+    const {
+      receivableAmount: pendingAmount,
+      nextPaymentDate,
+      status: computedStatus,
+    } = calculateInvoiceAgeingAndStatus({
+      dueDate: row.dueDate,
+      nextPaymentDate: row.nextPaymentDate,
+      totalAmount,
+      paidAmount,
+      recordStatus: row.status,
+    });
 
     const subtotal = Number(row.subtotal);
     const taxAmount = Number(row.taxAmount ?? 0);
@@ -86,6 +83,7 @@ export class ClientInvoicesService {
       projectValue: Number(row.project?.projectValue ?? 0),
       issueDate: row.issueDate.toISOString().slice(0, 10),
       dueDate: row.dueDate.toISOString().slice(0, 10),
+      nextPaymentDate,
       subtotal,
       gstRate,
       taxAmount,

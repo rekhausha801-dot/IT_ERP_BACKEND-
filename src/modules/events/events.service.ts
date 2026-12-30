@@ -85,9 +85,16 @@ export class EventsService {
       throw new BadRequestException('Organizer not found in your company');
     }
 
-    if (dto.departmentId) {
+    const effectiveVisibility = dto.visibility ?? EventVisibility.DEPARTMENT;
+    const effectiveDepartmentId = dto.departmentId?.trim() || null;
+
+    if (effectiveVisibility === EventVisibility.DEPARTMENT && !effectiveDepartmentId) {
+      throw new BadRequestException('Department is required when visibility is DEPARTMENT');
+    }
+
+    if (effectiveDepartmentId) {
       const dept = await this.prisma.department.findFirst({
-        where: { id: dto.departmentId, companyId: user.companyId },
+        where: { id: effectiveDepartmentId, companyId: user.companyId },
       });
       if (!dept) throw new BadRequestException('Invalid departmentId');
     }
@@ -154,7 +161,7 @@ export class EventsService {
           startTime: startUtc,
           endTime: endUtc,
           organizerId: dto.organizerId,
-          departmentId: dto.departmentId ?? null,
+          departmentId: effectiveDepartmentId,
           projectId: dto.projectId ?? null,
           clientId: dto.clientId ?? null,
           location: dto.location ?? null,
@@ -165,7 +172,7 @@ export class EventsService {
           recurrenceEndDate: dto.recurrenceEndDate
             ? new Date(`${dto.recurrenceEndDate}T00:00:00.000Z`)
             : null,
-          visibility: dto.visibility ?? EventVisibility.DEPARTMENT,
+          visibility: effectiveVisibility,
           calendarAudience: dto.calendarAudience ?? CalendarAudience.TEAM_EVENTS,
           status: EventStatus.SCHEDULED,
           createdBy: user.id,
@@ -326,6 +333,23 @@ export class EventsService {
       throw new BadRequestException('End time must be after start time');
     }
 
+    const effectiveVisibility = dto.visibility ?? existing.visibility;
+    const effectiveDepartmentId =
+      dto.departmentId !== undefined
+        ? dto.departmentId?.trim() || null
+        : existing.departmentId;
+
+    if (effectiveVisibility === EventVisibility.DEPARTMENT && !effectiveDepartmentId) {
+      throw new BadRequestException('Department is required when visibility is DEPARTMENT');
+    }
+
+    if (dto.departmentId !== undefined && effectiveDepartmentId) {
+      const dept = await this.prisma.department.findFirst({
+        where: { id: effectiveDepartmentId, companyId: user.companyId },
+      });
+      if (!dept) throw new BadRequestException('Invalid departmentId');
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.event.update({
         where: { id },
@@ -340,7 +364,7 @@ export class EventsService {
           startTime,
           endTime,
           ...(dto.organizerId !== undefined ? { organizerId: dto.organizerId } : {}),
-          ...(dto.departmentId !== undefined ? { departmentId: dto.departmentId } : {}),
+          ...(dto.departmentId !== undefined ? { departmentId: effectiveDepartmentId } : {}),
           ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
           ...(dto.clientId !== undefined ? { clientId: dto.clientId } : {}),
           ...(dto.location !== undefined ? { location: dto.location } : {}),

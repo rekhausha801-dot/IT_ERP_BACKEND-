@@ -18,6 +18,7 @@ import {
   RefreshTokenDto,
   ResetPasswordDto,
   SetPasswordDto,
+  UpdateProfileDto,
 } from './dto/auth.dto';
 import { JwtPayload } from './strategies/jwt.strategy';
 
@@ -160,7 +161,10 @@ export class AuthService {
       user: {
         id: user.id,
         name: `${user.firstName} ${user.lastName}`.trim(),
+        firstName: user.firstName,
+        lastName: user.lastName,
         email: user.email,
+        phone: user.phone ?? user.employee?.phone ?? null,
         loginId: user.loginId,
         role: user.role.name,
         avatar: user.avatar,
@@ -281,7 +285,10 @@ export class AuthService {
       user: {
         id: user.id,
         name: `${user.firstName} ${user.lastName}`.trim(),
+        firstName: user.firstName,
+        lastName: user.lastName,
         email: user.email,
+        phone: user.phone ?? user.employee?.phone ?? null,
         loginId: user.loginId,
         role: user.role.name,
         avatar: user.avatar,
@@ -293,6 +300,37 @@ export class AuthService {
       allowedModules,
       rolePermissions,
     };
+  }
+
+  async updateProfile(userId: string, dto: UpdateProfileDto) {
+    const existing = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('User not found');
+    }
+
+    const updateData: { firstName?: string; lastName?: string; phone?: string | null } = {};
+    if (dto.name !== undefined) {
+      const parts = dto.name.trim().split(/\s+/).filter(Boolean);
+      if (parts.length === 0) {
+        throw new BadRequestException('Name cannot be empty');
+      }
+      updateData.firstName = parts[0];
+      updateData.lastName = parts.slice(1).join(' ');
+    }
+    if (dto.phone !== undefined) {
+      const trimmedPhone = dto.phone.trim();
+      updateData.phone = trimmedPhone || null;
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: updateData,
+    });
+
+    return this.getMe(userId);
   }
 
   async changePassword(userId: string, dto: ChangePasswordDto) {
