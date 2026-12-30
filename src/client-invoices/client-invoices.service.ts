@@ -61,18 +61,34 @@ export class ClientInvoicesService {
       computedStatus = 'Partially Paid';
     }
 
+    const subtotal = Number(row.subtotal);
+    const taxAmount = Number(row.taxAmount ?? 0);
+    const gstRate =
+      subtotal > 0 ? Number(((taxAmount / subtotal) * 100).toFixed(2)) : 0;
+    const clientAddress = [
+      row.client?.address,
+      row.client?.city,
+      row.client?.state,
+      row.client?.pincode,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
     return {
       id: row.id,
       invoiceNumber: row.invoiceNumber,
       clientId: row.clientId,
       clientName: row.client?.name ?? '—',
+      clientAddress,
+      clientGstin: row.client?.gstNumber ?? '',
       projectId: row.projectId,
       projectName: row.project?.name ?? '—',
       projectValue: Number(row.project?.projectValue ?? 0),
       issueDate: row.issueDate.toISOString().slice(0, 10),
       dueDate: row.dueDate.toISOString().slice(0, 10),
-      subtotal: Number(row.subtotal),
-      taxAmount: Number(row.taxAmount ?? 0),
+      subtotal,
+      gstRate,
+      taxAmount,
       totalAmount,
       paidAmount,
       pendingAmount,
@@ -106,7 +122,16 @@ export class ClientInvoicesService {
     const rows = await this.prisma.clientInvoice.findMany({
       where: { companyId },
       include: {
-        client: { select: { name: true } },
+        client: {
+          select: {
+            name: true,
+            address: true,
+            city: true,
+            state: true,
+            pincode: true,
+            gstNumber: true,
+          },
+        },
         project: { select: { name: true, projectValue: true } },
         payments: { select: { amountReceived: true, status: true } },
       },
@@ -130,29 +155,15 @@ export class ClientInvoicesService {
       throw new BadRequestException('Subtotal must be greater than zero');
     }
 
-    let effectiveGstRate: number;
-    if (dto.gstRate !== undefined) {
-      effectiveGstRate = Number(dto.gstRate);
-    } else {
-      const taxSettings = await this.prisma.taxSettings.findUnique({
-        where: { companyId },
-        select: { gstRate: true },
-      });
-      effectiveGstRate = taxSettings ? Number(taxSettings.gstRate) : 18;
+    if (dto.gstRate === undefined || dto.gstRate === null) {
+      throw new BadRequestException('GST % is required');
     }
-    if (!Number.isFinite(effectiveGstRate) || effectiveGstRate < 0 || effectiveGstRate > 40) {
-      throw new BadRequestException('GST % must be between 0 and 40');
+    const effectiveGstRate = Number(dto.gstRate);
+    if (!Number.isFinite(effectiveGstRate) || effectiveGstRate < 0 || effectiveGstRate > 100) {
+      throw new BadRequestException('GST % must be between 0 and 100');
     }
 
     const taxAmount = Number(((subtotal * effectiveGstRate) / 100).toFixed(2));
-    if (
-      dto.taxAmount !== undefined &&
-      Math.abs(Number(dto.taxAmount) - taxAmount) > 0.02
-    ) {
-      throw new BadRequestException(
-        `Tax amount (${dto.taxAmount}) does not match Subtotal × ${effectiveGstRate}% (${taxAmount})`,
-      );
-    }
     const totalAmount = Number((subtotal + taxAmount).toFixed(2));
 
     const maxAttempts = 3;
@@ -254,7 +265,16 @@ export class ClientInvoicesService {
               followUpNotes: dto.followUpNotes?.trim() || null,
             },
             include: {
-              client: { select: { name: true } },
+              client: {
+          select: {
+            name: true,
+            address: true,
+            city: true,
+            state: true,
+            pincode: true,
+            gstNumber: true,
+          },
+        },
               project: { select: { name: true, projectValue: true } },
               payments: { select: { amountReceived: true, status: true } },
             },

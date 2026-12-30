@@ -4,6 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import * as fs from 'fs';
+import * as path from 'path';
 import { ExpenseClaimStatus, Prisma } from '@prisma/client';
 import { AuthenticatedUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
@@ -77,6 +79,8 @@ export class ExpenseClaimsService {
       amount: Number(row.amount),
       date: row.expenseDate.toISOString().slice(0, 10),
       receiptNumber: row.receiptNumber ?? '',
+      billFileName: row.billFileName ?? null,
+      hasBill: Boolean(row.billFilePath),
       remarks: row.remarks ?? '',
       status: mapStatusToUi(row.status),
       rawStatus: row.status,
@@ -173,14 +177,23 @@ export class ExpenseClaimsService {
     };
   }
 
-  async create(user: AuthenticatedUser, dto: CreateExpenseClaimDto) {
+  async create(
+    user: AuthenticatedUser,
+    dto: CreateExpenseClaimDto,
+    file?: {
+      originalname: string;
+      mimetype: string;
+      size: number;
+      path: string;
+    },
+  ) {
     const amount = Number(dto.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new BadRequestException('Amount must be greater than 0');
     }
-    const receiptNumber = dto.receiptNumber?.trim();
-    if (!receiptNumber) {
-      throw new BadRequestException('Bill number is required');
+    const receiptNumber = dto.receiptNumber?.trim() || '';
+    if (!file && !receiptNumber) {
+      throw new BadRequestException('Bill attachment or bill number is required');
     }
 
     const role = normalizeRole(user.roleName);
@@ -223,9 +236,13 @@ export class ExpenseClaimsService {
       }
     }
 
+    const todayStr = getKolkataTodayString();
     const expenseDateStr = dto.expenseDate
       ? dto.expenseDate.slice(0, 10)
-      : getKolkataTodayString();
+      : todayStr;
+    if (expenseDateStr > todayStr) {
+      throw new BadRequestException('Expense date cannot be in the future');
+    }
     const expenseDate = new Date(`${expenseDateStr}T00:00:00.000Z`);
     if (Number.isNaN(expenseDate.getTime())) {
       throw new BadRequestException('Invalid expense date');
@@ -264,7 +281,11 @@ export class ExpenseClaimsService {
               category: dto.category.trim(),
               amount,
               expenseDate,
-              receiptNumber,
+              receiptNumber: receiptNumber || null,
+              billFileName: file?.originalname ?? null,
+              billFilePath: file?.path ?? null,
+              billMimeType: file?.mimetype ?? null,
+              billFileSize: file?.size ?? null,
               remarks: dto.remarks?.trim() || null,
               status: 'PENDING',
               createdByUserId: user.id,
@@ -476,5 +497,21 @@ export class ExpenseClaimsService {
 
     const refreshed = await this.findClaimOrThrow(user.companyId, id);
     return this.mapClaim(refreshed, user.id);
+  }
+
+  async getBillFile(user: AuthenticatedUser, id: string) {
+    const claim = await this.findClaimOrThrow(user.companyId, id);
+    const role = normalizeRole(user.roleName);
+    const isElevated = ELEVATED_ROLES.has(role);
+    if (!isElevated && !this.isOwnOrCreated(claim, user.id)) {
+      throw new ForbiddenException('You can only view bills for your own claims');
+    }
+    if (!claim.billFilePath || !fs.existsSync(claim.billFilePath)) {
+      throw new NotFoundException('Bill attachment not found');
+    }
+    return {
+      filePath: path.resolve(claim.billFilePath),
+      fileName: claim.billFileName || 'expense-bill',
+    };
   }
 }

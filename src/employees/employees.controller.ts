@@ -30,6 +30,8 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ModuleGuard } from '../common/guards/module.guard';
 import { RequireModule } from '../common/decorators/require-module.decorator';
+import { Roles } from '../rbac/decorators/roles.decorator';
+import { RolesGuard } from '../rbac/guards/roles.guard';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -96,6 +98,14 @@ export class EmployeesController {
   @Get('team-leaders')
   getTeamLeaders(@CurrentUser('companyId') companyId: string) {
     return this.employeesService.getTeamLeaders(companyId);
+  }
+
+  @Get('options')
+  @UseGuards(RolesGuard)
+  @Roles('SUPER_ADMIN', 'ADMIN', 'HR', 'HR_MANAGER', 'PROJECT_MANAGER', 'CLIENT_RELATIONSHIP_MANAGER')
+  @Header('Cache-Control', 'no-store')
+  getEmployeeOptions(@CurrentUser('companyId') companyId: string) {
+    return this.employeesService.getEmployeeOptions(companyId);
   }
 
   @Get()

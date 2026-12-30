@@ -43,6 +43,19 @@ export class EmployeeSelfServiceController {
     private readonly employeeSelfService: EmployeeSelfServiceService,
   ) {}
 
+  @Get('dashboard')
+  getDashboard(
+    @CurrentUser('id') userId: string,
+    @CurrentUser('companyId') companyId: string,
+    @CurrentUser('employeeId') employeeId: string | null | undefined,
+  ) {
+    return this.employeeSelfService.getDashboardSummary(
+      userId,
+      companyId,
+      employeeId,
+    );
+  }
+
   @Get('leaves')
   getLeaves(@CurrentUser('employeeId') employeeId: string | null | undefined) {
     return this.employeeSelfService.getLeaves(employeeId);

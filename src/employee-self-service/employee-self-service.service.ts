@@ -1042,4 +1042,155 @@ export class EmployeeSelfServiceService {
       payslips,
     };
   }
+
+  async getDashboardSummary(
+    userId: string,
+    companyId: string,
+    tokenEmployeeId?: string | null,
+  ) {
+    const emp =
+      (await this.prisma.employee.findFirst({
+        where: { userId, companyId },
+        include: {
+          department: { select: { name: true } },
+          designation: { select: { name: true } },
+          team: { select: { name: true } },
+          branch: { select: { name: true } },
+        },
+      })) ??
+      (tokenEmployeeId
+        ? await this.prisma.employee.findFirst({
+            where: { id: tokenEmployeeId, companyId },
+            include: {
+              department: { select: { name: true } },
+              designation: { select: { name: true } },
+              team: { select: { name: true } },
+              branch: { select: { name: true } },
+            },
+          })
+        : null);
+
+    if (!emp) {
+      return {
+        employee: null,
+        attendanceToday: null,
+        leaveSummary: null,
+        latestPayslip: null,
+        pendingClaimsCount: 0,
+        projectsCount: 0,
+      };
+    }
+
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = Number(parts.find((p) => p.type === 'year')?.value);
+    const m = Number(parts.find((p) => p.type === 'month')?.value);
+    const d = Number(parts.find((p) => p.type === 'day')?.value);
+    const todayUtc = new Date(Date.UTC(y, m - 1, d));
+
+    const [
+      att,
+      leaveBalances,
+      pendingLeaveCount,
+      latestPayslip,
+      pendingClaimsCount,
+      employeeProjects,
+    ] = await Promise.all([
+      this.prisma.attendance.findFirst({
+        where: { employeeId: emp.id, date: todayUtc },
+        select: {
+          status: true,
+          checkIn: true,
+          checkOut: true,
+          workHours: true,
+          breakDuration: true,
+          teaBreakDuration: true,
+          lunchDuration: true,
+        },
+      }),
+      this.getLeaveBalances(emp.id, y),
+      this.prisma.leaveRequest.count({
+        where: { employeeId: emp.id, status: 'PENDING' },
+      }),
+      this.prisma.payslip.findFirst({
+        where: { employeeId: emp.id },
+        orderBy: [{ year: 'desc' }, { month: 'desc' }],
+        select: { month: true, year: true, netSalary: true, status: true },
+      }),
+      this.prisma.expenseClaim.count({
+        where: { employeeId: emp.id, status: 'PENDING' },
+      }),
+      this.prisma.project.findMany({
+        where: {
+          companyId,
+          isArchived: false,
+          OR: [
+            { teamLeaderId: emp.id },
+            { projectMembers: { some: { employeeId: emp.id } } },
+            { tasks: { some: { assignedEmployeeId: emp.id } } },
+          ],
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    let workMinutes: number | null = null;
+    let breakMinutes: number | null = null;
+    if (att) {
+      breakMinutes =
+        (att.breakDuration ?? 0) +
+        (att.teaBreakDuration ?? 0) +
+        (att.lunchDuration ?? 0);
+      if (att.workHours !== null && att.workHours !== undefined) {
+        workMinutes = Math.round(att.workHours * 60);
+      } else if (att.checkIn) {
+        const endMs = (att.checkOut ? new Date(att.checkOut) : new Date()).getTime();
+        const elapsedMins = Math.round((endMs - new Date(att.checkIn).getTime()) / 60000);
+        workMinutes = Math.max(0, elapsedMins - breakMinutes);
+      }
+    }
+
+    const assignedPolicies = leaveBalances.filter((b: any) => !b.notAssigned && b.isPaid);
+    const totalRemainingDays =
+      assignedPolicies.length > 0
+        ? assignedPolicies.reduce((sum: number, b: any) => sum + Number(b.remaining ?? 0), 0)
+        : null;
+
+    return {
+      employee: {
+        name: `${emp.firstName} ${emp.lastName}`.trim() || emp.employeeCode,
+        employeeCode: emp.employeeCode,
+        jobRole: emp.jobRole || emp.designation?.name || '—',
+        team: emp.team?.name || emp.teamAssignment || emp.department?.name || '—',
+        branch: emp.branch?.name || emp.workLocation || '—',
+      },
+      attendanceToday: att
+        ? {
+            status: att.status,
+            checkIn: att.checkIn,
+            checkOut: att.checkOut,
+            workMinutes,
+            breakMinutes,
+          }
+        : null,
+      leaveSummary: {
+        remainingDays: totalRemainingDays,
+        pendingRequests: pendingLeaveCount,
+      },
+      latestPayslip: latestPayslip
+        ? {
+            month: latestPayslip.month,
+            year: latestPayslip.year,
+            netSalary: Number(latestPayslip.netSalary ?? 0),
+            status: latestPayslip.status,
+          }
+        : null,
+      pendingClaimsCount,
+      projectsCount: employeeProjects.length,
+    };
+  }
 }

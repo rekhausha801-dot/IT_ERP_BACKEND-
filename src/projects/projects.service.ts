@@ -197,6 +197,19 @@ export class ProjectsService {
         teamLeader: { select: { id: true, employeeCode: true, firstName: true, lastName: true } },
         sourceEnquiry: { select: { id: true, code: true, subject: true } },
         projectMembers: this.projectMembersInclude,
+        tasks: {
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            priority: true,
+            dueDate: true,
+            assignedEmployee: {
+              select: { id: true, employeeCode: true, firstName: true, lastName: true },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
       },
     });
     if (!project) throw new NotFoundException('Project not found');

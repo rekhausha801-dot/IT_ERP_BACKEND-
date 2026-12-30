@@ -319,4 +319,87 @@ export class PerformanceService {
 
     return saved;
   }
+
+  async findMyReview(user: AuthenticatedUser) {
+    const reviewCycle = getCurrentReviewCycle();
+    const employee = await this.prisma.employee.findFirst({
+      where: {
+        companyId: user.companyId,
+        userId: user.id,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+
+    if (!employee) {
+      return {
+        reviewCycle,
+        status: 'Pending',
+        projects: [] as string[],
+      };
+    }
+
+    const [appraisal, employeeProjects] = await Promise.all([
+      this.prisma.performanceAppraisal.findUnique({
+        where: {
+          companyId_employeeId_reviewCycle: {
+            companyId: user.companyId,
+            employeeId: employee.id,
+            reviewCycle,
+          },
+        },
+        include: {
+          reviewedBy: {
+            select: { firstName: true, lastName: true, email: true },
+          },
+        },
+      }),
+      this.prisma.project.findMany({
+        where: {
+          companyId: user.companyId,
+          isArchived: false,
+          OR: [
+            { teamLeaderId: employee.id },
+            { projectMembers: { some: { employeeId: employee.id } } },
+            { tasks: { some: { assignedEmployeeId: employee.id } } },
+          ],
+        },
+        select: { name: true },
+        orderBy: [{ code: 'asc' }, { name: 'asc' }],
+      }),
+    ]);
+
+    const projects = Array.from(
+      new Set(
+        employeeProjects
+          .map((p) => p.name?.trim())
+          .filter((name): name is string => Boolean(name)),
+      ),
+    );
+
+    if (!appraisal || appraisal.status !== 'Completed') {
+      return {
+        reviewCycle,
+        status: appraisal?.status || 'Pending',
+        projects,
+      };
+    }
+
+    const reviewedBy = appraisal.reviewedBy
+      ? `${appraisal.reviewedBy.firstName || ''} ${appraisal.reviewedBy.lastName || ''}`.trim() ||
+        appraisal.reviewedBy.email
+      : null;
+
+    return {
+      reviewCycle,
+      status: 'Completed',
+      projects,
+      rating: appraisal.rating ?? null,
+      kpiSummary: appraisal.kpiSummary ?? null,
+      reviewedBy,
+      reviewedAt: appraisal.reviewedAt
+        ? appraisal.reviewedAt.toISOString().slice(0, 10)
+        : null,
+    };
+  }
 }

@@ -15,7 +15,7 @@ import {
 
 @Injectable()
 export class FollowUpsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   private async validateRelations(
     companyId: string,
@@ -86,8 +86,28 @@ export class FollowUpsService {
         skip,
         take: limit,
         include: {
-          client: { select: { id: true, code: true, name: true, email: true, phone: true } },
-          enquiry: { select: { id: true, code: true, subject: true, status: true } },
+          client: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              email: true,
+              phone: true,
+              relationshipManagerId: true,
+              relationshipManager: { select: { id: true, firstName: true, lastName: true } },
+            },
+          },
+          enquiry: {
+            select: {
+              id: true,
+              code: true,
+              subject: true,
+              status: true,
+              prospectName: true,
+              phone: true,
+              client: { select: { id: true, name: true, phone: true } },
+            },
+          },
           project: { select: { id: true, code: true, name: true } },
           assignedEmployee: {
             select: { id: true, employeeCode: true, firstName: true, lastName: true },
@@ -144,8 +164,28 @@ export class FollowUpsService {
     const item = await this.prisma.followUp.findFirst({
       where: { id, companyId },
       include: {
-        client: { select: { id: true, code: true, name: true, email: true, phone: true } },
-        enquiry: { select: { id: true, code: true, subject: true } },
+        client: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            email: true,
+            phone: true,
+            relationshipManagerId: true,
+            relationshipManager: { select: { id: true, firstName: true, lastName: true } },
+          },
+        },
+        enquiry: {
+          select: {
+            id: true,
+            code: true,
+            subject: true,
+            status: true,
+            prospectName: true,
+            phone: true,
+            client: { select: { id: true, name: true, phone: true } },
+          },
+        },
         project: { select: { id: true, code: true, name: true } },
         assignedEmployee: {
           select: { id: true, employeeCode: true, firstName: true, lastName: true },
@@ -178,6 +218,16 @@ export class FollowUpsService {
       LOST: 'LOST',
     };
 
+    const isCancelled =
+      dto.status === FollowUpStatus.CANCELLED ||
+      dto.enquiryStatus === 'Cancelled';
+    const trimmedCancelReason = dto.cancelReason?.trim() || '';
+    if (isCancelled && !trimmedCancelReason) {
+      throw new BadRequestException(
+        'Cancel reason is required when status is Cancelled',
+      );
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const enquiry = await tx.enquiry.findFirst({
         where: { id: dto.enquiryId, companyId },
@@ -198,17 +248,36 @@ export class FollowUpsService {
           enquiryId: enquiry.id,
           projectId: dto.projectId ?? null,
           assignedEmployeeId: dto.assignedEmployeeId ?? null,
-          followUpDate: new Date(dto.followUpDate),
+          followUpDate: dto.followUpDate ? new Date(dto.followUpDate) : new Date(),
           followUpType: dto.followUpType ?? FollowUpType.CALL,
           subject: dto.subject.trim(),
           notes: dto.notes ?? null,
           outcome: dto.outcome ?? null,
-          status: FollowUpStatus.PENDING,
+          cancelReason: isCancelled ? trimmedCancelReason : null,
+          status: isCancelled ? FollowUpStatus.CANCELLED : FollowUpStatus.PENDING,
           createdBy: userId,
         },
         include: {
-          client: { select: { id: true, name: true, phone: true } },
-          enquiry: { select: { id: true, code: true, subject: true, status: true } },
+          client: {
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              relationshipManagerId: true,
+              relationshipManager: { select: { id: true, firstName: true, lastName: true } },
+            },
+          },
+          enquiry: {
+            select: {
+              id: true,
+              code: true,
+              subject: true,
+              status: true,
+              prospectName: true,
+              phone: true,
+              client: { select: { id: true, name: true, phone: true } },
+            },
+          },
           assignedEmployee: {
             select: { id: true, firstName: true, lastName: true },
           },
@@ -281,9 +350,20 @@ export class FollowUpsService {
       dto.assignedEmployeeId,
     );
 
+    const isCancelled =
+      dto.status === FollowUpStatus.CANCELLED ||
+      dto.enquiryStatus === 'Cancelled';
+    const trimmedCancelReason = dto.cancelReason?.trim() || '';
+    if (isCancelled && !trimmedCancelReason) {
+      throw new BadRequestException(
+        'Cancel reason is required when status is Cancelled',
+      );
+    }
+
     return this.prisma.$transaction(async (tx) => {
-      const nextFollowUpStatus =
-        dto.enquiryStatus === 'Converted'
+      const nextFollowUpStatus = isCancelled
+        ? FollowUpStatus.CANCELLED
+        : dto.enquiryStatus === 'Converted'
           ? 'COMPLETED'
           : dto.enquiryStatus === 'Lost'
             ? 'CANCELLED'
@@ -304,6 +384,11 @@ export class FollowUpsService {
           ...(dto.subject !== undefined ? { subject: dto.subject.trim() } : {}),
           ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
           ...(nextFollowUpStatus !== undefined ? { status: nextFollowUpStatus } : {}),
+          ...(isCancelled
+            ? { cancelReason: trimmedCancelReason }
+            : nextFollowUpStatus && nextFollowUpStatus !== 'CANCELLED'
+              ? { cancelReason: null }
+              : {}),
           ...(dto.outcome !== undefined ? { outcome: dto.outcome } : {}),
         },
       });

@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import {
   IsDateString,
   IsNotEmpty,
@@ -6,7 +7,11 @@ import {
   IsString,
   IsUUID,
   Min,
+  ValidateIf,
 } from 'class-validator';
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class CreateClientPaymentDto {
   @IsUUID()
@@ -35,12 +40,15 @@ export class CreateClientPaymentDto {
   @IsDateString()
   paymentDate!: string;
 
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   paymentMethod!: string;
 
-  @IsOptional()
-  @IsString()
+  @Transform(trimString)
+  @ValidateIf((o) => String(o.paymentMethod || '').trim().toLowerCase() !== 'cash')
+  @IsString({ message: 'Reference / UTR is required for non-Cash payments' })
+  @IsNotEmpty({ message: 'Reference / UTR is required for non-Cash payments' })
   referenceNumber?: string;
 
   @IsOptional()

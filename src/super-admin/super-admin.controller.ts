@@ -1,8 +1,12 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Roles } from '../rbac/decorators/roles.decorator';
 import { RolesGuard } from '../rbac/guards/roles.guard';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../common/decorators/current-user.decorator';
 import { SuperAdminService } from './super-admin.service';
 
 @ApiTags('Super Admin Dashboard')
@@ -14,32 +18,37 @@ export class SuperAdminController {
   constructor(private readonly superAdminService: SuperAdminService) {}
 
   @Get('overview')
-  getOverview(@Query('companyId') companyId?: string) {
-    return this.superAdminService.getOverview(companyId);
+  getOverview(@CurrentUser() user: AuthenticatedUser) {
+    return this.superAdminService.getOverview(user.companyId);
+  }
+
+  @Get('monitoring')
+  getMonitoring(@CurrentUser() user: AuthenticatedUser) {
+    return this.superAdminService.getMonitoring(user.companyId);
   }
 
   @Get('company-statistics')
-  getCompanyStatistics(@Query('companyId') companyId?: string) {
-    return this.superAdminService.getCompanyStatistics(companyId);
+  getCompanyStatistics(@CurrentUser() user: AuthenticatedUser) {
+    return this.superAdminService.getCompanyStatistics(user.companyId);
   }
 
   @Get('attendance-statistics')
-  getAttendanceStatistics(@Query('companyId') companyId?: string) {
-    return this.superAdminService.getAttendanceStatistics(companyId);
+  getAttendanceStatistics(@CurrentUser() user: AuthenticatedUser) {
+    return this.superAdminService.getAttendanceStatistics(user.companyId);
   }
 
   @Get('payroll-statistics')
-  getPayrollStatistics(@Query('companyId') companyId?: string) {
-    return this.superAdminService.getPayrollStatistics(companyId);
+  getPayrollStatistics(@CurrentUser() user: AuthenticatedUser) {
+    return this.superAdminService.getPayrollStatistics(user.companyId);
   }
 
   @Get('recent-activities')
-  getRecentActivities(@Query('companyId') companyId?: string) {
-    return this.superAdminService.getRecentActivities(companyId);
+  getRecentActivities(@CurrentUser() user: AuthenticatedUser) {
+    return this.superAdminService.getRecentActivities(user.companyId);
   }
 
   @Get('pending-approvals')
-  getPendingApprovals(@Query('companyId') companyId?: string) {
-    return this.superAdminService.getPendingApprovals(companyId);
+  getPendingApprovals(@CurrentUser() user: AuthenticatedUser) {
+    return this.superAdminService.getPendingApprovals(user.companyId);
   }
 }
