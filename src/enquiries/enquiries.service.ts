@@ -221,7 +221,7 @@ export class EnquiriesService {
             await tx.followUp.create({
               data: {
                 companyId,
-                clientId: created.clientId ?? null,
+                clientId: (created.clientId ?? undefined) as string,
                 enquiryId: created.id,
                 assignedEmployeeId: created.assignedEmployeeId ?? null,
                 followUpDate: created.followUpDate,
@@ -367,7 +367,6 @@ export class EnquiriesService {
           where: {
             companyId,
             enquiryId: updated.id,
-            clientId: null,
           },
           data: {
             clientId: updated.clientId,
@@ -396,14 +395,14 @@ export class EnquiriesService {
               followUpDate: updated.followUpDate,
               assignedEmployeeId: updated.assignedEmployeeId ?? null,
               subject: updated.subject,
-              clientId: updated.clientId ?? null,
+              ...(updated.clientId ? { clientId: updated.clientId } : {}),
             },
           });
         } else if (actor?.id) {
           await tx.followUp.create({
             data: {
               companyId,
-              clientId: updated.clientId ?? null,
+              clientId: (updated.clientId ?? undefined) as string,
               enquiryId: updated.id,
               assignedEmployeeId: updated.assignedEmployeeId ?? null,
               followUpDate: updated.followUpDate,
@@ -449,7 +448,7 @@ export class EnquiriesService {
             await tx.followUp.create({
               data: {
                 companyId,
-                clientId,
+                clientId: (clientId ?? undefined) as string,
                 enquiryId: existing.id,
                 followUpDate: existing.followUpDate ?? new Date(),
                 followUpType: 'CALL',

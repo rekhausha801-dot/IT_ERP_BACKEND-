@@ -291,7 +291,7 @@ export class FollowUpsService {
       const created = await tx.followUp.create({
         data: {
           companyId,
-          clientId: enquiry.clientId || dto.clientId || null,
+          clientId: (enquiry.clientId || dto.clientId || undefined) as string,
           enquiryId: enquiry.id,
           projectId: dto.projectId ?? null,
           assignedEmployeeId: dto.assignedEmployeeId ?? enquiry.assignedEmployeeId ?? null,
@@ -413,7 +413,7 @@ export class FollowUpsService {
 
       const updated = await tx.followUp.update({
         where: { id },
-        data: {
+        data: ({
           ...(dto.enquiryId !== undefined ? { enquiryId: dto.enquiryId, clientId: nextClientId } : {}),
           ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
           ...(dto.assignedEmployeeId !== undefined
@@ -432,7 +432,7 @@ export class FollowUpsService {
               ? { cancelReason: null }
               : {}),
           ...(dto.outcome !== undefined ? { outcome: dto.outcome } : {}),
-        },
+        }) as any,
       });
 
       if (targetEnquiryId && dto.followUpDate !== undefined && !isCancelled) {
