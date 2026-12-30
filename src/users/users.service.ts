@@ -158,6 +158,33 @@ export class UsersService {
     return users.map((u) => this.mapUser(u));
   }
 
+  async getStats(companyId: string) {
+    const users = await this.prisma.user.findMany({
+      where: { companyId },
+      select: {
+        isActive: true,
+        role: { select: { name: true, isSuperAdmin: true } },
+      },
+    });
+    let active = 0;
+    let inactive = 0;
+    let admins = 0;
+    for (const u of users) {
+      if (u.isActive) active += 1;
+      else inactive += 1;
+      const roleNorm = this.normalizeRole(u.role?.name || '');
+      if (u.role?.isSuperAdmin || roleNorm === 'ADMIN' || roleNorm === 'SUPER_ADMIN') {
+        admins += 1;
+      }
+    }
+    return {
+      total: users.length,
+      active,
+      inactive,
+      admins,
+    };
+  }
+
   private async assertActorDominatesRole(
     actor: AuthenticatedUser,
     targetRoleId: string,

@@ -39,6 +39,12 @@ export class UsersController {
     return this.usersService.findAll(user.companyId);
   }
 
+  @Get('stats')
+  @RequirePermission('settings', 'view')
+  getStats(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.getStats(user.companyId);
+  }
+
   @Post()
   @RequirePermission('settings', 'create')
   create(

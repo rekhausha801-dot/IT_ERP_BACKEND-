@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsEmail,
   IsInt,
   IsNotEmpty,
@@ -132,12 +133,6 @@ export class CreateClientDto {
   @Matches(PINCODE_INDIA_REGEX, { message: 'Pincode must be 6 digits for India' })
   pincode!: string;
 
-  @ApiPropertyOptional()
-  @Transform(trimOptional)
-  @IsOptional()
-  @IsString()
-  relationshipManagerId?: string;
-
   @ApiProperty({ default: 'Active' })
   @Transform(trimString)
   @IsString()
@@ -233,12 +228,6 @@ export class UpdateClientDto {
   pincode?: string;
 
   @ApiPropertyOptional()
-  @Transform(trimOptional)
-  @IsOptional()
-  @IsString()
-  relationshipManagerId?: string;
-
-  @ApiPropertyOptional()
   @Transform(trimString)
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
@@ -268,4 +257,10 @@ export class ClientQueryDto {
   @IsOptional()
   @IsString()
   status?: string;
+
+  @ApiPropertyOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsOptional()
+  @IsBoolean()
+  newOnly?: boolean;
 }

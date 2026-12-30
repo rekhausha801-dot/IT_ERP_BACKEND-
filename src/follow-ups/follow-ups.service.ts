@@ -19,16 +19,18 @@ export class FollowUpsService {
 
   private async validateRelations(
     companyId: string,
-    clientId: string,
+    clientId?: string | null,
     enquiryId?: string,
     projectId?: string,
     assignedEmployeeId?: string,
   ) {
-    const client = await this.prisma.client.findFirst({
-      where: { id: clientId, companyId },
-    });
-    if (!client) {
-      throw new BadRequestException('Client not found in your company');
+    if (clientId) {
+      const client = await this.prisma.client.findFirst({
+        where: { id: clientId, companyId },
+      });
+      if (!client) {
+        throw new BadRequestException('Client not found in your company');
+      }
     }
 
     if (enquiryId) {
@@ -38,7 +40,7 @@ export class FollowUpsService {
       if (!enquiry) {
         throw new BadRequestException('Enquiry not found in your company');
       }
-      if (enquiry.clientId && enquiry.clientId !== clientId) {
+      if (clientId && enquiry.clientId && enquiry.clientId !== clientId) {
         throw new BadRequestException('Enquiry does not belong to the selected Client');
       }
     }
@@ -50,7 +52,7 @@ export class FollowUpsService {
       if (!project) {
         throw new BadRequestException('Project not found in your company');
       }
-      if (project.clientId && project.clientId !== clientId) {
+      if (clientId && project.clientId && project.clientId !== clientId) {
         throw new BadRequestException('Project does not belong to the selected Client');
       }
     }
@@ -103,6 +105,9 @@ export class FollowUpsService {
               code: true,
               subject: true,
               status: true,
+              convertedProjectId: true,
+              convertedProject: { select: { id: true, code: true, name: true } },
+              assignedEmployee: { select: { id: true, userId: true, firstName: true, lastName: true } },
               prospectName: true,
               phone: true,
               client: { select: { id: true, name: true, phone: true } },
@@ -113,7 +118,7 @@ export class FollowUpsService {
             select: { id: true, employeeCode: true, firstName: true, lastName: true },
           },
         },
-        orderBy: { followUpDate: 'asc' },
+        orderBy: [{ createdAt: 'desc' }, { followUpDate: 'desc' }],
       }),
       this.prisma.followUp.count({ where }),
     ]);
@@ -122,6 +127,40 @@ export class FollowUpsService {
       items,
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
+  }
+
+  async getStats(companyId: string) {
+    const todayIst = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const todayStart = new Date(`${todayIst}T00:00:00+05:30`);
+    const tomorrowStart = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000);
+
+    const [total, pending, dueToday, overdue] = await Promise.all([
+      this.prisma.followUp.count({ where: { companyId } }),
+      this.prisma.followUp.count({
+        where: { companyId, status: FollowUpStatus.PENDING },
+      }),
+      this.prisma.followUp.count({
+        where: {
+          companyId,
+          status: FollowUpStatus.PENDING,
+          followUpDate: { gte: todayStart, lt: tomorrowStart },
+        },
+      }),
+      this.prisma.followUp.count({
+        where: {
+          companyId,
+          status: FollowUpStatus.PENDING,
+          followUpDate: { lt: todayStart },
+        },
+      }),
+    ]);
+
+    return { total, pending, dueToday, overdue };
   }
 
   async findUpcoming(companyId: string) {
@@ -181,6 +220,9 @@ export class FollowUpsService {
             code: true,
             subject: true,
             status: true,
+            convertedProjectId: true,
+            convertedProject: { select: { id: true, code: true, name: true } },
+            assignedEmployee: { select: { id: true, userId: true } },
             prospectName: true,
             phone: true,
             client: { select: { id: true, name: true, phone: true } },
@@ -196,7 +238,12 @@ export class FollowUpsService {
     return item;
   }
 
-  async create(companyId: string, userId: string, dto: CreateFollowUpDto) {
+  async create(
+    companyId: string,
+    userId: string,
+    dto: CreateFollowUpDto,
+    actor?: { id?: string; roleName?: string },
+  ) {
     await this.validateRelations(
       companyId,
       dto.clientId,
@@ -244,10 +291,10 @@ export class FollowUpsService {
       const created = await tx.followUp.create({
         data: {
           companyId,
-          clientId: enquiry.clientId || dto.clientId,
+          clientId: enquiry.clientId || dto.clientId || null,
           enquiryId: enquiry.id,
           projectId: dto.projectId ?? null,
-          assignedEmployeeId: dto.assignedEmployeeId ?? null,
+          assignedEmployeeId: dto.assignedEmployeeId ?? enquiry.assignedEmployeeId ?? null,
           followUpDate: dto.followUpDate ? new Date(dto.followUpDate) : new Date(),
           followUpType: dto.followUpType ?? FollowUpType.CALL,
           subject: dto.subject.trim(),
@@ -273,6 +320,9 @@ export class FollowUpsService {
               code: true,
               subject: true,
               status: true,
+              convertedProjectId: true,
+              convertedProject: { select: { id: true, code: true, name: true } },
+              assignedEmployee: { select: { id: true, userId: true, firstName: true, lastName: true } },
               prospectName: true,
               phone: true,
               client: { select: { id: true, name: true, phone: true } },
@@ -286,48 +336,41 @@ export class FollowUpsService {
 
       if (dto.enquiryStatus && statusMap[dto.enquiryStatus]) {
         const mappedStatus = statusMap[dto.enquiryStatus];
-        if (mappedStatus === 'CONVERTED' && !enquiry.convertedProjectId && enquiry.clientId) {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${companyId}))`;
-          const lastProject = await tx.project.findFirst({
-            where: { companyId, code: { startsWith: 'PRJ-' } },
-            orderBy: { code: 'desc' },
-            select: { code: true },
-          });
-          const lastNum = lastProject?.code
-            ? Number.parseInt(lastProject.code.replace('PRJ-', ''), 10) || 0
-            : 0;
-          const nextCode = `PRJ-${String(lastNum + 1).padStart(4, '0')}`;
-          const createdProject = await tx.project.create({
-            data: {
-              companyId,
-              code: nextCode,
-              name: enquiry.subject || dto.subject.trim(),
-              clientId: enquiry.clientId,
-              description: enquiry.requirements ?? dto.notes ?? null,
-              status: 'Active',
-              priority: 'Medium',
-              paymentStatus: 'Pending',
-            },
-          });
-          await tx.enquiry.update({
-            where: { id: enquiry.id },
-            data: { status: 'CONVERTED', convertedProjectId: createdProject.id },
+        if (mappedStatus === 'CONVERTED') {
+          await convertEnquiryInTx(tx, companyId, enquiry.id, {
+            managerId: dto.projectManagerId,
+            actor,
           });
         } else {
           await tx.enquiry.update({
             where: { id: enquiry.id },
-            data: { status: mappedStatus },
+            data: {
+              status: mappedStatus,
+              ...(dto.followUpDate && !isCancelled
+                ? { followUpDate: new Date(dto.followUpDate) }
+                : {}),
+            },
           });
         }
+      } else if (dto.followUpDate && !isCancelled) {
+        await tx.enquiry.update({
+          where: { id: enquiry.id },
+          data: { followUpDate: new Date(dto.followUpDate) },
+        });
       }
 
       return created;
     });
   }
 
-  async update(companyId: string, id: string, dto: UpdateFollowUpDto) {
+  async update(
+    companyId: string,
+    id: string,
+    dto: UpdateFollowUpDto,
+    actor?: { id?: string; roleName?: string },
+  ) {
     const existing = await this.findOne(companyId, id);
-    let nextClientId = existing.clientId;
+    let nextClientId: string | null = existing.clientId;
     if (dto.enquiryId && dto.enquiryId !== existing.enquiryId) {
       const enquiry = await this.prisma.enquiry.findFirst({
         where: { id: dto.enquiryId, companyId },
@@ -336,10 +379,7 @@ export class FollowUpsService {
       if (!enquiry) {
         throw new BadRequestException('Enquiry not found in this company');
       }
-      if (!enquiry.clientId) {
-        throw new BadRequestException('Selected enquiry has no linked client');
-      }
-      nextClientId = enquiry.clientId;
+      nextClientId = enquiry.clientId ?? null;
     }
 
     await this.validateRelations(
@@ -361,6 +401,8 @@ export class FollowUpsService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      const targetEnquiryId = dto.enquiryId ?? existing.enquiryId;
+
       const nextFollowUpStatus = isCancelled
         ? FollowUpStatus.CANCELLED
         : dto.enquiryStatus === 'Converted'
@@ -393,7 +435,13 @@ export class FollowUpsService {
         },
       });
 
-      const targetEnquiryId = dto.enquiryId ?? existing.enquiryId;
+      if (targetEnquiryId && dto.followUpDate !== undefined && !isCancelled) {
+        await tx.enquiry.updateMany({
+          where: { id: targetEnquiryId, companyId },
+          data: { followUpDate: new Date(dto.followUpDate) },
+        });
+      }
+
       if (targetEnquiryId && dto.enquiryStatus) {
         const statusMap: Record<string, 'NEW' | 'IN_PROGRESS' | 'FOLLOW_UP' | 'CONVERTED' | 'LOST'> = {
           New: 'NEW',
@@ -414,7 +462,10 @@ export class FollowUpsService {
             );
           }
           if (targetEnqStatus === 'CONVERTED') {
-            await convertEnquiryInTx(tx, companyId, targetEnquiryId);
+            await convertEnquiryInTx(tx, companyId, targetEnquiryId, {
+              managerId: dto.projectManagerId,
+              actor,
+            });
           } else {
             await tx.enquiry.updateMany({
               where: { id: targetEnquiryId, companyId },

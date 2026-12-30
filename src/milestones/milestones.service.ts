@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateMilestoneDto, UpdateMilestoneDto } from './dto/milestone.dto';
 
@@ -64,6 +65,26 @@ export class MilestonesService {
       },
       orderBy: { dueDate: 'asc' },
     });
+  }
+
+  async getStats(
+    companyId: string,
+    user?: { id?: string; roleName?: string },
+  ) {
+    const isPm = this.isProjectManagerOnly(user);
+    const where: Prisma.MilestoneWhereInput = {
+      companyId,
+      ...(isPm && user?.id ? { project: { managerId: user.id } } : {}),
+    };
+
+    const [total, notStarted, inProgress, completed] = await Promise.all([
+      this.prisma.milestone.count({ where }),
+      this.prisma.milestone.count({ where: { ...where, status: 'Not Started' } }),
+      this.prisma.milestone.count({ where: { ...where, status: 'In Progress' } }),
+      this.prisma.milestone.count({ where: { ...where, status: 'Completed' } }),
+    ]);
+
+    return { total, notStarted, inProgress, completed };
   }
 
   async create(

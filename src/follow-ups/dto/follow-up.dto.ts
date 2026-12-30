@@ -39,10 +39,10 @@ function IsTodayOrLater(validationOptions?: ValidationOptions) {
 }
 
 export class CreateFollowUpDto {
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  clientId!: string;
+  clientId?: string;
 
   @ApiProperty()
   @IsString()
@@ -109,13 +109,18 @@ export class CreateFollowUpDto {
   @IsOptional()
   @IsString()
   outcome?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  projectManagerId?: string;
 }
 
 export class UpdateFollowUpDto {
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  enquiryId!: string;
+  enquiryId?: string;
 
   @ApiPropertyOptional({ example: 'Follow-up' })
   @IsOptional()
@@ -172,6 +177,11 @@ export class UpdateFollowUpDto {
   @IsOptional()
   @IsString()
   outcome?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  projectManagerId?: string;
 }
 
 export class FollowUpQueryDto {

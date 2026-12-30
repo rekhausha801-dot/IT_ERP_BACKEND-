@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, Matches, MinLength } from 'class-validator';
 
 export class EmployeeLoginDto {
   @ApiPropertyOptional({ example: 'hr@abccompany.com' })
@@ -54,6 +54,22 @@ export class ChangePasswordDto {
   @IsString()
   @MinLength(6)
   newPassword!: string;
+}
+
+export class UpdateProfileDto {
+  @ApiPropertyOptional({ example: 'Divya Admin' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty({ message: 'Name cannot be empty' })
+  name?: string;
+
+  @ApiPropertyOptional({ example: '+91 98765 43210' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^$|^(\+91\s*)?(\d\s*){10}$/, {
+    message: 'Enter a valid 10-digit phone number (optional +91 prefix and spaces)',
+  })
+  phone?: string;
 }
 
 export class ForgotPasswordDto {

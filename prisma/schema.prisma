@@ -100,8 +100,8 @@ model CompanyProfile {
   companyId   String   @unique
   companyName String
   legalName   String
-  gstin       String
-  pan         String
+  gstin       String?
+  pan         String?
   email       String
   phone       String
   website     String?
@@ -1119,6 +1119,7 @@ model ClientInvoice {
   projectId       String
   issueDate       DateTime  @db.Date
   dueDate         DateTime  @db.Date
+  nextPaymentDate DateTime? @db.Date
   subtotal        Decimal   @db.Decimal(12, 2)
   taxAmount       Decimal   @default(0) @db.Decimal(12, 2)
   totalAmount     Decimal   @db.Decimal(12, 2)
@@ -1490,7 +1491,7 @@ enum FollowUpStatus {
 model FollowUp {
   id                 String         @id @default(uuid())
   companyId          String
-  clientId           String
+  clientId           String?
   enquiryId          String?
   projectId          String?
   assignedEmployeeId String?
@@ -1506,7 +1507,7 @@ model FollowUp {
   updatedAt          DateTime       @updatedAt
 
   company          Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  client           Client    @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  client           Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
   enquiry          Enquiry?  @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
   project          Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
   assignedEmployee Employee? @relation("FollowUpAssignee", fields: [assignedEmployeeId], references: [id], onDelete: SetNull)

@@ -17,8 +17,10 @@ import {
 @ValidatorConstraint({ name: 'gstinMatchesPan', async: false })
 export class GstinMatchesPanConstraint implements ValidatorConstraintInterface {
   validate(gstin: unknown, args: ValidationArguments): boolean {
+    if (gstin === undefined || gstin === null || gstin === '') return true;
     if (typeof gstin !== 'string') return false;
     const obj = args.object as { pan?: unknown };
+    if (obj.pan === undefined || obj.pan === null || obj.pan === '') return true;
     if (typeof obj.pan !== 'string') return false;
     const normalizedGstin = gstin.trim().toUpperCase();
     const normalizedPan = obj.pan.trim().toUpperCase();
@@ -44,24 +46,26 @@ export class UpsertCompanyProfileDto {
   @IsNotEmpty()
   legalName!: string;
 
-  @ApiProperty({ example: '29AABCT1332L1ZM' })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @ApiPropertyOptional({ example: '29AABCT1332L1ZM', nullable: true })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() || null : value ?? null))
+  @IsOptional()
+  @ValidateIf((_, v) => v !== undefined && v !== null && v !== '')
   @IsString()
-  @IsNotEmpty()
   @Matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, {
-    message: 'Invalid GSTIN format',
+    message: 'Invalid GSTIN format (15 characters required)',
   })
   @Validate(GstinMatchesPanConstraint)
-  gstin!: string;
+  gstin?: string | null;
 
-  @ApiProperty({ example: 'AABCT1332L' })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @ApiPropertyOptional({ example: 'AABCT1332L', nullable: true })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() || null : value ?? null))
+  @IsOptional()
+  @ValidateIf((_, v) => v !== undefined && v !== null && v !== '')
   @IsString()
-  @IsNotEmpty()
   @Matches(/^[A-Z]{5}[0-9]{4}[A-Z]$/, {
-    message: 'Invalid PAN format',
+    message: 'Invalid PAN format (e.g. AAAAA9999A)',
   })
-  pan!: string;
+  pan?: string | null;
 
   @ApiProperty({ example: 'ops@company.com' })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

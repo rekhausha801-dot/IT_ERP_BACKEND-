@@ -9,19 +9,15 @@ import {
   UpdateReceivableDto,
 } from './dto/accounts-receivable.dto';
 
-export type ReceivableStatus =
-  | 'Paid'
-  | 'Overdue'
-  | 'Partially Paid'
-  | 'Unpaid';
-export type AgeingBucket =
-  | 'Paid'
-  | 'No due date'
-  | 'Not due'
-  | '0-30'
-  | '31-60'
-  | '61-90'
-  | 'Above 90 Days';
+import {
+  calculateInvoiceAgeingAndStatus,
+  getKolkataTodayDateString,
+  type InvoiceAgeingBucket,
+  type InvoiceReceivableStatus,
+} from '../common/utils/invoice-overdue.util';
+
+export type ReceivableStatus = InvoiceReceivableStatus;
+export type AgeingBucket = InvoiceAgeingBucket;
 
 export interface ReceivableItem {
   id: string;
@@ -33,6 +29,7 @@ export interface ReceivableItem {
   projectName: string;
   issueDate: string;
   dueDate: string;
+  nextPaymentDate: string;
   invoiceAmount: number;
   paidAmount: number;
   receivableAmount: number;
@@ -138,28 +135,26 @@ export class AccountsReceivableService {
     const paidAmount = (row.payments ?? [])
       .filter((p: any) => p.status !== 'Cancelled')
       .reduce((sum: number, p: any) => sum + Number(p.amountReceived ?? 0), 0);
-    const receivableAmount = Math.max(
-      0,
-      Number((invoiceAmount - paidAmount).toFixed(2)),
-    );
 
-    const issueDate = parseDateOnly(row.issueDate) ?? '';
-    const dueDate = parseDateOnly(row.dueDate) ?? '';
-
-    const { daysOverdue, ageingBucket } = calculateAgeing(
-      row.dueDate,
+    const {
       receivableAmount,
+      dueDate,
+      nextPaymentDate,
+      daysOverdue,
+      ageingBucket,
+      status,
+    } = calculateInvoiceAgeingAndStatus({
+      dueDate: row.dueDate,
+      nextPaymentDate: row.nextPaymentDate,
+      totalAmount: invoiceAmount,
+      paidAmount,
+      recordStatus: row.status,
       todayStr,
-    );
+    });
 
-    let status: ReceivableStatus = 'Unpaid';
-    if (receivableAmount <= 0) {
-      status = 'Paid';
-    } else if (typeof daysOverdue === 'number' && daysOverdue > 0) {
-      status = 'Overdue';
-    } else if (paidAmount > 0) {
-      status = 'Partially Paid';
-    }
+    const issueDate = row.issueDate
+      ? new Date(row.issueDate).toISOString().slice(0, 10)
+      : '';
 
     return {
       id: row.id,
@@ -171,12 +166,13 @@ export class AccountsReceivableService {
       projectName: row.project?.name ?? '—',
       issueDate,
       dueDate,
+      nextPaymentDate,
       invoiceAmount,
       paidAmount: Number(paidAmount.toFixed(2)),
       receivableAmount,
       daysOverdue,
       ageingBucket,
-      status,
+      status: status === 'Cancelled' ? 'Unpaid' : status,
       collectionOwner: row.collectionOwner ?? '',
       followUpNotes: row.followUpNotes ?? '',
       notes: row.notes ?? '',
@@ -203,7 +199,7 @@ export class AccountsReceivableService {
       orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
     });
 
-    const todayStr = getTodayDateString();
+    const todayStr = getKolkataTodayDateString();
     const mapped = rows.map((r) => this.computeReceivable(r, todayStr));
 
     const search = query.search?.trim().toLowerCase() ?? '';
@@ -332,52 +328,233 @@ export class AccountsReceivableService {
   }
 
   async update(companyId: string, id: string, dto: UpdateReceivableDto) {
-    const existing = await this.prisma.clientInvoice.findFirst({
-      where: {
-        id,
-        companyId,
-        status: { not: 'Cancelled' },
-      },
-    });
-    if (!existing) {
-      throw new NotFoundException('Receivable invoice not found');
-    }
+    const todayStr = getKolkataTodayDateString();
 
-    const data: Record<string, any> = {};
-    if (dto.dueDate !== undefined) {
-      const nextDueDate = new Date(dto.dueDate);
-      const issueStr = existing.issueDate.toISOString().slice(0, 10);
-      const nextDueStr = nextDueDate.toISOString().slice(0, 10);
-      if (nextDueStr < issueStr) {
-        throw new BadRequestException(
-          'Due date must be on or after the invoice issue date',
-        );
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<
+        Array<{
+          id: string;
+          companyId: string;
+          clientId: string;
+          projectId: string;
+          invoiceNumber: string;
+          issueDate: Date;
+          dueDate: Date;
+          nextPaymentDate: Date | null;
+          totalAmount: any;
+          status: string;
+        }>
+      >`SELECT id, "companyId", "clientId", "projectId", "invoiceNumber", "issueDate", "dueDate", "nextPaymentDate", "totalAmount", status FROM client_invoices WHERE id = ${id} AND "companyId" = ${companyId} AND status <> 'Cancelled' FOR UPDATE`;
+
+      const existing = locked[0];
+      if (!existing) {
+        throw new NotFoundException('Receivable invoice not found');
       }
-      data.dueDate = nextDueDate;
-    }
-    if (dto.collectionOwner !== undefined) {
-      data.collectionOwner = dto.collectionOwner.trim() || null;
-    }
-    if (dto.followUpNotes !== undefined) {
-      data.followUpNotes = dto.followUpNotes.trim() || null;
-    }
-    if (dto.notes !== undefined) {
-      data.notes = dto.notes.trim() || null;
-    }
 
-    const updated = await this.prisma.clientInvoice.update({
-      where: { id },
-      data,
-      include: {
-        client: { select: { name: true } },
-        project: { select: { code: true, name: true } },
-        payments: {
-          where: { status: { not: 'Cancelled' } },
-          select: { amountReceived: true, status: true },
+      const agg = await tx.clientPayment.aggregate({
+        where: {
+          companyId,
+          invoiceId: id,
+          status: { not: 'Cancelled' },
         },
-      },
-    });
+        _sum: { amountReceived: true },
+      });
 
-    return this.computeReceivable(updated, getTodayDateString());
+      const invoiceTotal = Number(existing.totalAmount ?? 0);
+      const alreadyPaid = Number(Number(agg._sum.amountReceived ?? 0).toFixed(2));
+      const currentBalance = Math.max(
+        0,
+        Number((invoiceTotal - alreadyPaid).toFixed(2)),
+      );
+
+      let newPaid = alreadyPaid;
+      let effectiveBalance = currentBalance;
+      let warning: string | undefined;
+      const hasPayment =
+        dto.paymentAmount !== undefined && dto.paymentAmount !== null;
+
+      if (hasPayment) {
+        const payAmount = Number(Number(dto.paymentAmount).toFixed(2));
+        if (!Number.isFinite(payAmount) || payAmount <= 0) {
+          throw new BadRequestException(
+            'New payment amount must be greater than 0',
+          );
+        }
+        if (payAmount > currentBalance) {
+          throw new BadRequestException(
+            `Payment amount (₹${payAmount.toLocaleString('en-IN')}) cannot exceed balance (₹${currentBalance.toLocaleString('en-IN')})`,
+          );
+        }
+        const paymentMethod = dto.paymentMethod?.trim();
+        if (!paymentMethod) {
+          throw new BadRequestException(
+            'Payment method is required when recording a payment',
+          );
+        }
+        if (!dto.paymentDate) {
+          throw new BadRequestException(
+            'Payment date is required when recording a payment',
+          );
+        }
+
+        const payDateObj = new Date(dto.paymentDate);
+        if (Number.isNaN(payDateObj.getTime())) {
+          throw new BadRequestException('Invalid payment date');
+        }
+
+        const trimmedRef = dto.referenceNumber?.trim() || '';
+        const refLabelMap: Record<string, string> = {
+          'Bank Transfer': 'UTR Number',
+          UPI: 'UPI Transaction ID',
+          Card: 'Transaction ID',
+          Cheque: 'Cheque Number',
+          Cash: 'Receipt Number',
+          Other: 'Reference Number',
+        };
+        const refLabel = refLabelMap[paymentMethod] ?? 'Reference Number';
+        const requiresRef = new Set([
+          'Bank Transfer',
+          'UPI',
+          'Card',
+          'Cheque',
+        ]);
+        if (requiresRef.has(paymentMethod) && !trimmedRef) {
+          throw new BadRequestException(
+            `${refLabel} is required for ${paymentMethod} payments`,
+          );
+        }
+
+        if (trimmedRef) {
+          const existingRef = await tx.clientPayment.findFirst({
+            where: {
+              companyId,
+              paymentMethod,
+              referenceNumber: { equals: trimmedRef, mode: 'insensitive' },
+              status: { not: 'Cancelled' },
+            },
+            select: { id: true, paymentCode: true },
+          });
+          if (existingRef) {
+            if (paymentMethod === 'Cheque') {
+              warning = `Cheque Number "${trimmedRef}" is already used on payment ${existingRef.paymentCode}.`;
+            } else {
+              throw new BadRequestException(
+                `Duplicate ${refLabel} "${trimmedRef}" already exists for ${paymentMethod}`,
+              );
+            }
+          }
+        }
+
+        const duplicateSince = new Date(Date.now() - 10_000);
+        const recentDuplicate = await tx.clientPayment.findFirst({
+          where: {
+            companyId,
+            invoiceId: id,
+            amountReceived: payAmount,
+            paymentMethod,
+            paymentDate: payDateObj,
+            status: { not: 'Cancelled' },
+            createdAt: { gte: duplicateSince },
+          },
+          select: { id: true },
+        });
+        if (recentDuplicate) {
+          throw new BadRequestException(
+            'Duplicate payment submission detected. Please wait a moment before submitting again.',
+          );
+        }
+
+        newPaid = Number((alreadyPaid + payAmount).toFixed(2));
+        effectiveBalance = Math.max(
+          0,
+          Number((invoiceTotal - newPaid).toFixed(2)),
+        );
+        const paymentStatus = effectiveBalance <= 0 ? 'Paid' : 'Partially Paid';
+
+        const lastPayment = await tx.clientPayment.findFirst({
+          where: { companyId, paymentCode: { startsWith: 'PAY-' } },
+          orderBy: { paymentCode: 'desc' },
+          select: { paymentCode: true },
+        });
+        const lastNum = lastPayment?.paymentCode
+          ? parseInt(lastPayment.paymentCode.replace('PAY-', ''), 10) || 0
+          : 0;
+        const count = await tx.clientPayment.count({ where: { companyId } });
+        const nextNum = Math.max(lastNum, count) + 1;
+        const paymentCode = `PAY-${String(nextNum).padStart(4, '0')}`;
+
+        await tx.clientPayment.create({
+          data: {
+            paymentCode,
+            companyId,
+            clientId: existing.clientId,
+            projectId: existing.projectId,
+            invoiceId: existing.id,
+            invoiceNumber: existing.invoiceNumber,
+            amountReceived: payAmount,
+            advanceAmount: 0,
+            paymentDate: payDateObj,
+            paymentMethod,
+            referenceNumber: trimmedRef || null,
+            status: paymentStatus,
+          },
+        });
+      }
+
+      const data: Record<string, any> = {};
+      if (dto.collectionOwner !== undefined) {
+        data.collectionOwner = dto.collectionOwner.trim() || null;
+      }
+      if (dto.followUpNotes !== undefined) {
+        data.followUpNotes = dto.followUpNotes.trim() || null;
+      }
+      if (dto.notes !== undefined) {
+        data.notes = dto.notes.trim() || null;
+      }
+
+      if (hasPayment) {
+        data.status =
+          effectiveBalance <= 0
+            ? 'Paid'
+            : newPaid > 0
+              ? 'Partially Paid'
+              : 'Active';
+      }
+
+      if (effectiveBalance <= 0) {
+        data.nextPaymentDate = null;
+      } else if (dto.nextPaymentDate !== undefined) {
+        if (dto.nextPaymentDate === null || dto.nextPaymentDate === '') {
+          data.nextPaymentDate = null;
+        } else {
+          const nextPayStr = dto.nextPaymentDate.slice(0, 10);
+          const existingNextStr = existing.nextPaymentDate
+            ? existing.nextPaymentDate.toISOString().slice(0, 10)
+            : '';
+          if (nextPayStr !== existingNextStr && nextPayStr < todayStr) {
+            throw new BadRequestException(
+              'Next payment date cannot be in the past',
+            );
+          }
+          data.nextPaymentDate = new Date(dto.nextPaymentDate);
+        }
+      }
+
+      const updated = await tx.clientInvoice.update({
+        where: { id },
+        data,
+        include: {
+          client: { select: { name: true } },
+          project: { select: { code: true, name: true } },
+          payments: {
+            where: { status: { not: 'Cancelled' } },
+            select: { amountReceived: true, status: true },
+          },
+        },
+      });
+
+      const receivable = this.computeReceivable(updated, todayStr);
+      return warning ? { ...receivable, warning } : receivable;
+    });
   }
 }

@@ -34,6 +34,11 @@ export class ClientsController {
     return this.clientsService.findAll(companyId, query);
   }
 
+  @Get('stats')
+  getStats(@CurrentUser('companyId') companyId: string) {
+    return this.clientsService.getStats(companyId);
+  }
+
   @Get(':id')
   findOne(
     @CurrentUser('companyId') companyId: string,
