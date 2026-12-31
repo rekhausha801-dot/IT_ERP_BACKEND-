@@ -73,6 +73,7 @@ export class AuthService {
         details: 'Failed login attempt (unknown account)',
         ipAddress,
       });
+      console.warn('[auth.login] fail: unknown account', { identifier });
       throw new UnauthorizedException('Invalid credentials');
     }
     if (!user.isActive) {
@@ -86,6 +87,7 @@ export class AuthService {
         details: 'Failed login attempt (inactive user)',
         ipAddress,
       });
+      console.warn('[auth.login] fail: inactive user', { identifier, userId: user.id });
       throw new UnauthorizedException('Account is inactive. Please contact HR/Admin.');
     }
     if (!user.role.isActive || user.role.status !== 'Active') {
@@ -99,6 +101,7 @@ export class AuthService {
         details: 'Failed login attempt (inactive role)',
         ipAddress,
       });
+      console.warn('[auth.login] fail: inactive role', { identifier, roleName: user.role?.name });
       throw new UnauthorizedException('Role is inactive. Please contact Admin.');
     }
 
@@ -114,6 +117,7 @@ export class AuthService {
         details: 'Failed login attempt (invalid password)',
         ipAddress,
       });
+      console.warn('[auth.login] fail: invalid password', { identifier, userId: user.id });
       throw new UnauthorizedException('Invalid credentials');
     }
 
@@ -129,6 +133,7 @@ export class AuthService {
         details: 'Failed login attempt (role mismatch)',
         ipAddress,
       });
+      console.warn('[auth.login] fail: role mismatch', { identifier, requestedRole: (dto as any).role, assignedRole: user.role?.name });
       throw new UnauthorizedException('Selected role does not match assigned role');
     }
 
