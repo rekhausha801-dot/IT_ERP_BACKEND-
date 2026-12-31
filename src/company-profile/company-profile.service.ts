@@ -20,9 +20,13 @@ export class CompanyProfileService {
   }
 
   async getProfile(companyId: string) {
-    return this.prisma.companyProfile.findUnique({
-      where: { companyId },
-    });
+    try {
+      return await this.prisma.companyProfile.findUnique({
+        where: { companyId },
+      });
+    } catch {
+      return null;
+    }
   }
 
   async upsertProfile(companyId: string, dto: UpsertCompanyProfileDto) {

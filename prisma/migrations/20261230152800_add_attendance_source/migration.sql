@@ -1,1 +1,1 @@
-ALTER TABLE "Attendance" ADD COLUMN "source" TEXT;
+ALTER TABLE "attendances" ADD COLUMN "source" TEXT;

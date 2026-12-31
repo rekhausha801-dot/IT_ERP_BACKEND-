@@ -65,7 +65,7 @@ export const JOB_ROLE_GROUPS = [
   },
   {
     label: 'Business',
-    options: ['Business Analyst', 'HR Executive', 'Recruiter', 'Accountant', 'Sales Executive', 'Marketing Executive', 'Customer Support Executive'].map((v) => ({ value: v, label: v })),
+    options: ['Business Analyst', 'HR Executive', 'Recruiter', 'Accountant', 'Accounts', 'Sales Executive', 'Marketing Executive', 'Customer Support Executive'].map((v) => ({ value: v, label: v })),
   },
   {
     label: 'Trainee',
