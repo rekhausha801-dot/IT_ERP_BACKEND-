@@ -207,13 +207,13 @@ export class ProjectDashboardService {
         where: projectWhere,
         select: { id: true, name: true, createdAt: true, updatedAt: true },
         orderBy: { updatedAt: 'desc' },
-        take: 5,
+        take: 20,
       }),
       this.prisma.task.findMany({
         where: { companyId, project: projectWhere },
         select: { id: true, title: true, createdAt: true, updatedAt: true },
         orderBy: { updatedAt: 'desc' },
-        take: 5,
+        take: 20,
       }),
     ]);
 
@@ -232,7 +232,7 @@ export class ProjectDashboardService {
       })),
     ]
       .sort((a, b) => new Date(b.when).getTime() - new Date(a.when).getTime())
-      .slice(0, 10);
+      .slice(0, 20);
 
     return combined;
   }
